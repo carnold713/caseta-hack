@@ -72,7 +72,7 @@ A new key means one uninstall, once.
 ## iOS
 
 The same shell for iPhone, in `ios/` (Capacitor's Xcode project, Swift Package Manager, no CocoaPods). It is set up
-the way Tapestry is: automatic signing on team `5J455ULRS7`, bundle id `com.cad.caseta`, version 1.0 (1), iOS 15 and
+the way Tapestry is: automatic signing on team `5J455ULRS7`, bundle id `com.cad.personalcaseta`, version 1.0 (1), iOS 15 and
 later, `ITSAppUsesNonExemptEncryption` off so TestFlight asks nothing about encryption. Like the Android app it loads
 the hub's web app, so a hub deploy updates it too. None of the Android-only pieces (tile, widget, timer notifications)
 exist on iOS yet; the page's calls to the `Hub` plugin just come back empty there.
