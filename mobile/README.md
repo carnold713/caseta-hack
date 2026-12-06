@@ -68,3 +68,27 @@ base64 -w0 caseta.jks        # the value of CASETA_KEYSTORE_B64
 ```
 
 A new key means one uninstall, once.
+
+## iOS
+
+The same shell for iPhone, in `ios/` (Capacitor's Xcode project, Swift Package Manager, no CocoaPods). It is set up
+the way Tapestry is: automatic signing on team `5J455ULRS7`, bundle id `com.cad.caseta`, version 1.0 (1), iOS 15 and
+later, `ITSAppUsesNonExemptEncryption` off so TestFlight asks nothing about encryption. Like the Android app it loads
+the hub's web app, so a hub deploy updates it too. None of the Android-only pieces (tile, widget, timer notifications)
+exist on iOS yet; the page's calls to the `Hub` plugin just come back empty there.
+
+Needs Xcode (on this Mac, `/Applications/Xcode-beta.app`, so prefix commands with
+`DEVELOPER_DIR=/Applications/Xcode-beta.app/Contents/Developer`).
+
+```
+cd mobile
+npm ci
+npm run ios          # syncs, then opens ios/App/App.xcodeproj in Xcode
+```
+
+Or from the command line, for the simulator:
+
+```
+npx cap sync ios
+cd ios/App && xcodebuild -project App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator' build
+```

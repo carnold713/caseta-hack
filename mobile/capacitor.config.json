@@ -13,6 +13,11 @@
     "backgroundColor": "#121212",
     "allowMixedContent": false
   },
+  "ios": {
+    "backgroundColor": "#121212",
+    "contentInset": "never",
+    "preferredContentMode": "mobile"
+  },
   "plugins": {
     "SystemBars": {
       "insetsHandling": "native",
