@@ -13,11 +13,23 @@
     "backgroundColor": "#121212",
     "allowMixedContent": false
   },
+  "ios": {
+    "backgroundColor": "#121212",
+    "contentInset": "never",
+    "preferredContentMode": "mobile"
+  },
   "plugins": {
     "SystemBars": {
       "insetsHandling": "native",
       "initialViewportFitValueHint": "cover",
       "style": "DARK"
+    }
+  },
+  "experimental": {
+    "ios": {
+      "spm": {
+        "swiftToolsVersion": "6.0"
+      }
     }
   }
 }

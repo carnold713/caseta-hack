@@ -533,3 +533,16 @@
   width: calc(var(--g-d) * 1.25); height: calc(var(--g-d) * 1.25); background: radial-gradient(closest-side, var(--g-c) 0%, color-mix(in srgb, var(--g-c) 99.4%, transparent) 4.2%, color-mix(in srgb, var(--g-c) 97.6%, transparent) 8.3%, color-mix(in srgb, var(--g-c) 94.7%, transparent) 12.5%, color-mix(in srgb, var(--g-c) 90.7%, transparent) 16.7%, color-mix(in srgb, var(--g-c) 85.8%, transparent) 20.8%, color-mix(in srgb, var(--g-c) 80.1%, transparent) 25%, color-mix(in srgb, var(--g-c) 73.7%, transparent) 29.2%, color-mix(in srgb, var(--g-c) 66.8%, transparent) 33.3%, color-mix(in srgb, var(--g-c) 59.6%, transparent) 37.5%, color-mix(in srgb, var(--g-c) 52.3%, transparent) 41.7%, color-mix(in srgb, var(--g-c) 45.0%, transparent) 45.8%, color-mix(in srgb, var(--g-c) 37.9%, transparent) 50%, color-mix(in srgb, var(--g-c) 31.2%, transparent) 54.2%, color-mix(in srgb, var(--g-c) 24.9%, transparent) 58.3%, color-mix(in srgb, var(--g-c) 19.3%, transparent) 62.5%, color-mix(in srgb, var(--g-c) 14.4%, transparent) 66.7%, color-mix(in srgb, var(--g-c) 10.2%, transparent) 70.8%, color-mix(in srgb, var(--g-c) 6.8%, transparent) 75%, color-mix(in srgb, var(--g-c) 4.2%, transparent) 79.2%, color-mix(in srgb, var(--g-c) 2.3%, transparent) 83.3%, color-mix(in srgb, var(--g-c) 1.0%, transparent) 87.5%, color-mix(in srgb, var(--g-c) 0.3%, transparent) 91.7%, color-mix(in srgb, var(--g-c) 0.0%, transparent) 95.8%, transparent 100%);
   transition: width var(--dimmer) var(--ease-both), height var(--dimmer) var(--ease-both), opacity var(--dimmer) var(--ease-both), transform var(--dimmer) var(--ease-both); }
 .glow.off > i { opacity: 0; transform: translate(-50%, -50%) scale(.85); }
+
+/* ---- the phone's own edges ------------------------------------------------------------------- */
+/* What the phone keeps for itself at the sides: the notch on an iPhone held sideways, and iPhone Duo's cover screen,
+   whose status bar, Dynamic Island and camera stand in a column down its right side. The app lays itself out between
+   them; on a phone without either, both are 0 and nothing moves. The fixed layers (tab bar, sheets, toasts, the fade)
+   follow the same middle. */
+:root { --sal: env(safe-area-inset-left, 0px); --sar: env(safe-area-inset-right, 0px); --mid: calc((var(--sal) - var(--sar)) / 2); }
+#app { padding-left: var(--sal); padding-right: var(--sar); }
+.tabbar { left: calc(50% + var(--mid)); max-width: calc(100vw - 40px - var(--sal) - var(--sar)); }
+.toast { left: calc(50% + var(--mid)); width: calc(min(100vw - var(--sal) - var(--sar), 600px) - 40px); }
+.sheet { left: var(--sal); right: var(--sar); width: auto; }
+.scroll-fade { left: var(--sal); right: var(--sar); }
+

@@ -10,6 +10,17 @@
 const cap = typeof window !== 'undefined' ? window.Capacitor : null;
 export const isNative = !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform() && typeof cap.nativePromise === 'function');
 const call = (method, opts = {}) => (isNative ? cap.nativePromise('Hub', method, opts).catch(() => null) : Promise.resolve(null));
+// The iPhone app (mobile/ios) is the same shell with an iPhone side of its own: Siri, widgets, Live Activities. Most of
+// this file is Android's; what the iPhone does differently asks isIOS.
+export const isIOS = isNative && typeof cap.getPlatform === 'function' && cap.getPlatform() === 'ios';
+
+// A tap felt in the hand. On the iPhone, its Taptic Engine through the shell (selection, light, medium, heavy,
+// success, warning); elsewhere a short vibration where the browser has one, as long as each kind always was.
+const BUZZ = { selection: 6, light: 8, medium: 20, heavy: 30, success: 20, warning: 30 };
+export function haptic(kind = 'light') {
+  if (isIOS) { call('haptic', { kind }); return; }
+  if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(BUZZ[kind] || 10);
+}
 
 // The sign-in, whenever it changes (and '' when signed out, which also takes the notifications down).
 let lastToken = null;

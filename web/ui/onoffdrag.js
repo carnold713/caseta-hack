@@ -4,6 +4,7 @@
 // slides home with nothing sent. An up or down swipe that starts on it still scrolls the page (gesture.js), and a
 // plain tap on either half is still that half's button.
 import { track } from '/ui/gesture.js';
+import * as native from '/ui/native.js';
 
 const FLICK = 0.4;    // px per ms: a flick this fast goes the way it was flicked, wherever the pill is let go
 const FRESH = 80;     // ms: a finger that stopped longer ago than this before lifting was not flicking
@@ -41,7 +42,7 @@ export function wireOnOff(c, root) {
         at = Math.min(travel, Math.max(0, from + e.clientX - x0));
         pill.style.transform = `translateX(${at}px)`;
         // a small tick as it crosses, like the detent of a real switch
-        if (show(at > travel / 2) && navigator.vibrate) navigator.vibrate(8);
+        if (show(at > travel / 2)) native.haptic('light');
       },
       end: () => {
         box.classList.remove('held');

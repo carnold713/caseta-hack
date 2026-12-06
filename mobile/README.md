@@ -68,3 +68,59 @@ base64 -w0 caseta.jks        # the value of CASETA_KEYSTORE_B64
 ```
 
 A new key means one uninstall, once.
+
+## iOS
+
+The same shell for iPhone, in `ios/` (Capacitor's Xcode project, Swift Package Manager, no CocoaPods). It is set up
+the way Tapestry is: automatic signing on team `5J455ULRS7`, bundle id `com.cad.personalcaseta`, version 1.0 (1), iOS 15 and
+later, `ITSAppUsesNonExemptEncryption` off so TestFlight asks nothing about encryption. Like the Android app it loads
+the hub's web app, so a hub deploy updates it too. iOS 18 and later.
+
+Around the web app sit the iPhone's own pieces, in Swift, which talk to the hub directly
+(`ios/App/Shared/HubClient.swift`, the same `POST /api/command` the page sends):
+
+- **Siri and Shortcuts** (`Shared/Intents.swift`, phrases in `App/Native/CasetaShortcuts.swift`): "All off in Caseta",
+  "Turn off the Kitchen in Caseta", "Turn on the Bedroom in Caseta", "Set Movie night in Caseta", "Start a sleep timer
+  for the Kitchen in Caseta", and a room's brightness. All of them are also actions in the Shortcuts app.
+- **Widgets** (`Widgets/CasetaWidgets.swift`): *House* ("3 on · 60%" and All off, on the Home Screen and the Lock
+  Screen), *Rooms* (tap one to turn it on or off, starred rooms first) and *Scenes* (tap one to set it).
+- **Controls** (`Widgets/Controls.swift`) for Control Center, the Lock Screen and the Action button: All off (as
+  Android's quick settings tile), a room, or a scene.
+- **A running sleep timer as a Live Activity** (`App/Native/LiveTimers.swift`, `Widgets/TimerLiveActivity.swift`):
+  what fades out and when, a countdown, *Off now* and *Add 15 min*, on the Lock Screen and in the Dynamic Island.
+
+The page hands them what they need through the `Hub` plugin (`App/Native/HubPlugin.swift`, the same plugin name and
+methods as Android's): the hub and the sign-in, the home (rooms, lights, scenes) and the house, kept in the App Group
+`group.com.cad.personalcaseta`, and the running timers. The widgets ask the hub themselves too, every 15 minutes.
+Android-only methods (its widget manager, calls and texts) are not there, which the page reads as "not on this
+phone", so their Settings rows do not show. Like Android, a timer started from a Pico while the app has not been
+opened since shows the next time it is.
+
+Three targets' worth of files: `App/Native` (the app only), `Widgets` (the widget extension,
+`com.cad.personalcaseta.widgets`) and `Shared` (both). They are folders Xcode keeps in step by itself: a new Swift file
+dropped in one is built without touching the project.
+
+Needs Xcode (on this Mac, `/Applications/Xcode-beta.app`, so prefix commands with
+`DEVELOPER_DIR=/Applications/Xcode-beta.app/Contents/Developer`).
+
+```
+cd mobile
+npm ci
+npm run ios          # syncs, then opens ios/App/App.xcodeproj in Xcode
+```
+
+Or from the command line, for the simulator:
+
+```
+npx cap sync ios
+cd ios/App && xcodebuild -project App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator' build
+```
+
+### TestFlight
+
+`mobile/ship-ios.sh` does what Tapestry's ship script does: syncs, installs a debug build on the Duo, archives a
+Release with the next build number (kept in `~/Developer/Caseta-archives/last-build`) and uploads it to App Store
+Connect for TestFlight. It never submits for review. `--no-install` skips the Duo.
+
+The icon is drawn by `scripts/make-icons.js` (`npm run icons` at the repo root), the same design as Android's, at
+1024 with no alpha channel. The launch screen is plain #121212, the app's background.

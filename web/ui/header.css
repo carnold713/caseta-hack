@@ -33,7 +33,7 @@
    the transitions never fade a header row whole: they move and fade what is in it, and fade the scrim on its own
    (flight.js, parts and scrim). */
 .bar::before {
-  content: ''; position: absolute; left: 50%; top: 0; width: 100vw; height: 124px; margin-left: -50vw; z-index: -1;
+  content: ''; position: absolute; left: 50%; top: 0; width: 100vw; height: 124px; margin-left: calc(-50vw - var(--mid, 0px)); z-index: -1;
   pointer-events: none;
   background: rgba(18, 18, 18, .72);
   -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
