@@ -23,18 +23,20 @@ function chunk(type, data) {
   const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td));
   return Buffer.concat([len, td, crc]);
 }
-function png(size, pixel) {
-  const raw = Buffer.alloc((size * 4 + 1) * size);
+// opaque: RGB with no alpha channel, which the App Store requires of an iOS app icon
+function png(size, pixel, opaque = false) {
+  const bpp = opaque ? 3 : 4;
+  const raw = Buffer.alloc((size * bpp + 1) * size);
   for (let y = 0; y < size; y++) {
-    raw[y * (size * 4 + 1)] = 0;
+    raw[y * (size * bpp + 1)] = 0;
     for (let x = 0; x < size; x++) {
       const [r, g, b, a] = pixel(x + 0.5, y + 0.5, size);
-      const o = y * (size * 4 + 1) + 1 + x * 4;
-      raw[o] = r; raw[o + 1] = g; raw[o + 2] = b; raw[o + 3] = a;
+      const o = y * (size * bpp + 1) + 1 + x * bpp;
+      raw[o] = r; raw[o + 1] = g; raw[o + 2] = b; if (!opaque) raw[o + 3] = a;
     }
   }
   const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(size, 0); ihdr.writeUInt32BE(size, 4); ihdr[8] = 8; ihdr[9] = 6; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+  ihdr.writeUInt32BE(size, 0); ihdr.writeUInt32BE(size, 4); ihdr[8] = 8; ihdr[9] = opaque ? 2 : 6; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }
 
@@ -83,4 +85,7 @@ function draw(maskable) {
 fs.writeFileSync(path.join(OUT, 'icon-192.png'), png(192, draw(false)));
 fs.writeFileSync(path.join(OUT, 'icon-512.png'), png(512, draw(false)));
 fs.writeFileSync(path.join(OUT, 'maskable-512.png'), png(512, draw(true)));
+// the iPhone app's icon (mobile/ios): full bleed, as iOS rounds the corners itself
+const IOS = path.join(__dirname, '..', 'mobile', 'ios', 'App', 'App', 'Assets.xcassets', 'AppIcon.appiconset', 'AppIcon-512@2x.png');
+if (fs.existsSync(path.dirname(IOS))) fs.writeFileSync(IOS, png(1024, draw(true), true));
 console.log('icons written to', OUT);

@@ -92,3 +92,12 @@ Or from the command line, for the simulator:
 npx cap sync ios
 cd ios/App && xcodebuild -project App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator' build
 ```
+
+### TestFlight
+
+`mobile/ship-ios.sh` does what Tapestry's ship script does: syncs, installs a debug build on the Duo, archives a
+Release with the next build number (kept in `~/Developer/Caseta-archives/last-build`) and uploads it to App Store
+Connect for TestFlight. It never submits for review. `--no-install` skips the Duo.
+
+The icon is drawn by `scripts/make-icons.js` (`npm run icons` at the repo root), the same design as Android's, at
+1024 with no alpha channel. The launch screen is plain #121212, the app's background.
