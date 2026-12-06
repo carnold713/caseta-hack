@@ -654,6 +654,8 @@ function connect() {
 data.hooks.signedOut = () => { beyond.signedOut(); render(); };
 
 // ---------- taps ----------
+// what a tap is felt for on the iPhone: anything that turns lights, a scene or a switch on or off
+const FELT = /^(room-toggle|toggle|room-on|room-off|dev-on|dev-off|house-off|house-on|all-on|all-off|scene|scene-run|scene-run-lutron|timer-offnow|rt-toggle|wd-toggle|follow-toggle|sync-toggle)$/;
 document.addEventListener('click', e => {
   // the tap that ends a press and hold is not a tap as well
   if (Date.now() - heldAt < 700) { e.preventDefault(); return; }
@@ -662,6 +664,11 @@ document.addEventListener('click', e => {
   if (opening.busy()) { e.preventDefault(); return; }
   // the innermost target wins: a tile navigates, the power circle inside it toggles
   const el = e.target.closest('[data-act], [data-go]'); if (!el) return;
+  // on the iPhone a tab, a switch or a power button is felt as well as seen, as in the phone's own apps
+  if (native.isIOS) {
+    if (el.closest('#tabs')) native.haptic('selection');
+    else if (FELT.test(el.dataset.act || '') || el.classList.contains('toggle')) native.haptic('light');
+  }
   if (el.dataset.act) { tapped = el; tappedAt = Date.now(); }
   // a link to a tab's own page (Settings' Rooms row, the Nightstand's Home) is that tab's button: tabs never stack
   if (!el.dataset.act) { e.preventDefault(); closeSheet(); if (el.closest('#tabs') || TABS.some(t => t[0] === el.dataset.go)) goTab(el.dataset.go); else { opening.tap(el); go(el.dataset.go); } return; }
@@ -836,7 +843,7 @@ function endHold(fire) {
   if (fire) {
     heldAt = Date.now();
     tapped = h.el; tappedAt = heldAt;
-    if (navigator.vibrate) navigator.vibrate(30);
+    native.haptic('heavy');
     const r = route(); const screen = screenFor(r);
     const fn = screen.actions && screen.actions[h.el.dataset.hold];
     if (fn) fn(ctx, h.el, r);
@@ -875,7 +882,7 @@ ctx.live = onLive;
 function onAdd(m) {
   S.add = S.add || { active: false, heard: [], log: [] };
   if (m.type === 'add_state') { S.add = { ...S.add, ...(m.state || {}) }; if (m.reason === 'timeout' && route().name === 'add') toast('The bridge stopped listening. Tap Listen when the device is ready.'); }
-  if (m.type === 'add_heard') { S.add.heard = m.heard || S.add.heard; if (navigator.vibrate) navigator.vibrate(20); }
+  if (m.type === 'add_heard') { S.add.heard = m.heard || S.add.heard; native.haptic('success'); }
   if (m.type === 'add_log') S.add.log = [...(S.add.log || []), m.entry].slice(-60);
   soon();
 }

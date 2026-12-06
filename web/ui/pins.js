@@ -12,6 +12,7 @@
 import { tile, pinRoomCard } from '/ui/screens/parts.js';
 import { actions as roomsActions } from '/ui/screens/rooms.js';
 import { reduced, T } from '/ui/motion.js';
+import * as native from '/ui/native.js';
 
 const HOLD = 300;       // ms a finger rests on an item before it lifts
 const SLOP = 8;         // px it may wander while it rests; more is a scroll
@@ -108,7 +109,7 @@ function dragging(c, grid) {
     g.from = g.to = g.items.indexOf(g.it);
     grid.classList.add('dragging');
     g.it.classList.add('lifted');
-    if (navigator.vibrate) navigator.vibrate(20);
+    native.haptic('medium');
   };
   // The order as it would be if the item were let go now: it taken out and put back in at `to`.
   const order = h => { const o = h.items.filter(n => n !== h.it); o.splice(h.to, 0, h.it); return o; };

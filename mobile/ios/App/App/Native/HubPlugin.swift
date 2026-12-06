@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Capacitor
 import WidgetKit
 
@@ -20,6 +21,7 @@ public class HubPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "askNotifications", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "backable", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "lastCrash", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "haptic", returnType: CAPPluginReturnNone),
     ]
 
     private var reloadPending = false
@@ -100,4 +102,30 @@ public class HubPlugin: CAPPlugin, CAPBridgedPlugin {
     // the iPhone's back is the page's own swipe; nothing to hand over
     @objc func backable(_ call: CAPPluginCall) { call.resolve() }
     @objc func lastCrash(_ call: CAPPluginCall) { call.resolve([:]) }
+
+    /// A tap felt in the hand (native.haptic): selection, light, medium, heavy, success or warning.
+    @objc func haptic(_ call: CAPPluginCall) {
+        let kind = call.getString("kind") ?? "light"
+        DispatchQueue.main.async { Haptics.play(kind) }
+        call.resolve()
+    }
+}
+
+enum Haptics {
+    private static let selection = UISelectionFeedbackGenerator()
+    private static let notify = UINotificationFeedbackGenerator()
+    private static var impacts: [UIImpactFeedbackGenerator.FeedbackStyle: UIImpactFeedbackGenerator] = [:]
+
+    static func play(_ kind: String) {
+        switch kind {
+        case "selection": selection.selectionChanged()
+        case "success": notify.notificationOccurred(.success)
+        case "warning": notify.notificationOccurred(.warning)
+        default:
+            let style: UIImpactFeedbackGenerator.FeedbackStyle = kind == "medium" ? .medium : kind == "heavy" ? .heavy : .light
+            let g = impacts[style] ?? UIImpactFeedbackGenerator(style: style)
+            impacts[style] = g
+            g.impactOccurred()
+        }
+    }
 }

@@ -1466,3 +1466,11 @@ body.nightlook::after { content: ''; position: fixed; inset: 0; z-index: 40; poi
 .al-pedit .al-kind { width: 100%; }
 .al-appq { padding: 0 var(--gutter) 12px; }
 .al-appq .field { width: 100%; }
+
+/* ---- wide screens ------------------------------------------------------------------------------ */
+/* iPhone Duo opened, a tablet, a phone on its side: the app stays a 600 wide column in the middle (components.css),
+   and the list of rooms, which would stretch each card across all of it, takes two to a row instead. */
+@media (min-width: 560px) {
+  .rooms-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rooms-list > :not(.room-big) { grid-column: 1 / -1; }
+}
