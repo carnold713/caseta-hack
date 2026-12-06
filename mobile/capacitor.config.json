@@ -24,5 +24,12 @@
       "initialViewportFitValueHint": "cover",
       "style": "DARK"
     }
+  },
+  "experimental": {
+    "ios": {
+      "spm": {
+        "swiftToolsVersion": "6.0"
+      }
+    }
   }
 }
