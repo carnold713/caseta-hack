@@ -29,7 +29,7 @@ struct LevelSlider: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { v in
-                        if drag == nil { startValue = value; onBegin(); lastTick = value / 10; Haptics.play("light") }
+                        if drag == nil { startValue = value; onBegin(); lastTick = value / 5; Haptics.play("light") }
                         // the bar goes where the finger is; the tank moves by how far the finger travels, so a touch
                         // never jumps the light
                         var raw: Double
@@ -43,7 +43,7 @@ struct LevelSlider: View {
                             raw = Double(x / run) * 100
                         }
                         let n = Int(max(0, min(100, raw)).rounded())
-                        if n / 10 != lastTick { lastTick = n / 10; Haptics.play(n == 0 || n == 100 ? "medium" : "selection") }
+                        if n / 5 != lastTick { lastTick = n / 5; if n == 0 || n == 100 { Haptics.play("medium") } else { Haptics.tick(n) } }
                         if n != drag { drag = n; onChange(n) }
                     }
                     .onEnded { _ in
@@ -132,6 +132,8 @@ struct LevelDial: View {
 
     @State private var drag: Int?
     @State private var lastTick = -1
+    @State private var breath = false
+    @Environment(\.accessibilityReduceMotion) private var still
     private let width: CGFloat = 30
 
     var body: some View {
@@ -142,6 +144,14 @@ struct LevelDial: View {
             let lifted = drag != nil
             let angle = Angle.degrees(135 + 270 * Double(shown) / 100)
             ZStack {
+                // the light it gives off: a glow behind the dial, wider and fuller the brighter it is, breathing slowly
+                let f = 0.25 + 0.75 * Double(shown) / 100
+                Circle().fill(RadialGradient(colors: [tint.opacity(0.5 * f), tint.opacity(0.18 * f), tint.opacity(0)], center: .center, startRadius: r * 0.3, endRadius: side * 0.66))
+                    .frame(width: side * 1.32, height: side * 1.32)
+                    .scaleEffect((breath ? 1.05 : 0.96) * (0.9 + 0.1 * f))
+                    .opacity(shown > 0 ? 1 : 0)
+                    .animation(.easeOut(duration: 0.25), value: shown)
+                    .allowsHitTesting(false)
                 // the ticks around the outside, lit as far as the level
                 ForEach(0..<28, id: \.self) { i in
                     let lit = Double(i) / 27 * 100 <= Double(shown) && shown > 0
@@ -179,6 +189,7 @@ struct LevelDial: View {
             }
             .frame(width: g.size.width, height: g.size.height)
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: lifted)
+            .onAppear { if !still { withAnimation(.easeInOut(duration: 3.4).repeatForever(autoreverses: true)) { breath = true } } }
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
@@ -188,7 +199,7 @@ struct LevelDial: View {
                             // only the ring takes the finger: the middle is the power button's
                             let d = hypot(v.startLocation.x - c.x, v.startLocation.y - c.y)
                             guard d > r - width - 6 else { return }
-                            lastTick = value / 10; Haptics.play("light")
+                            lastTick = value / 5; Haptics.play("light")
                         }
                         var a = atan2(v.location.y - c.y, v.location.x - c.x) * 180 / .pi
                         a = (a - 135).truncatingRemainder(dividingBy: 360); if a < 0 { a += 360 }
@@ -197,7 +208,7 @@ struct LevelDial: View {
                         let n = Int((t * 100).rounded())
                         // the knob never leaps across the gap from one end to the other
                         if let d = drag, abs(n - d) > 60 { return }
-                        if n / 10 != lastTick { lastTick = n / 10; Haptics.play(n == 0 || n == 100 ? "medium" : "selection") }
+                        if n / 5 != lastTick { lastTick = n / 5; if n == 0 || n == 100 { Haptics.play("medium") } else { Haptics.tick(n) } }
                         if n != drag { drag = n; onChange(n) }
                     }
                     .onEnded { _ in withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { drag = nil } }
@@ -255,12 +266,12 @@ struct TileSwitch: View {
                     Circle().fill(on ? ink : Color.white).frame(width: 22, height: 22).padding(3)
                         .shadow(color: Color(hex: 0x0B1E4A).opacity(0.18), radius: 2, y: 1)
                 }
-                .animation(.spring(response: 0.28, dampingFraction: 0.7), value: on)
+                .animation(.spring(response: 0.34, dampingFraction: 0.52), value: on)
                 .frame(width: 52, height: 44, alignment: .topTrailing)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.6), trigger: on)
+        .sensoryFeedback(trigger: on) { _, now in now ? .impact(flexibility: .rigid, intensity: 0.8) : .impact(flexibility: .soft, intensity: 0.6) }
     }
 }
 

@@ -42,6 +42,19 @@ final class HomeStore {
     private var truth: [String: LightState] = [:]
     private var expect: [String: (level: Int, until: Date, slider: Bool)] = [:]
     private var settleTask: Task<Void, Never>?
+    /// Where the lights have just gone out ("house", a room's id, "d:" and a lamp's id, or "night" for Goodnight):
+    /// that page falls dark for a moment
+    var lull: String?
+    private var lullTask: Task<Void, Never>?
+    func lullNow(_ key: String, for seconds: Double = 1.3) {
+        lull = key
+        lullTask?.cancel()
+        lullTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            self?.lull = nil
+        }
+    }
     private var expectColor: [String: (kelvin: Int?, hex: String?, until: Date)] = [:]
     private var colorSettle: Task<Void, Never>?
 
@@ -714,7 +727,7 @@ final class HomeStore {
     // ---------- the whole house ----------
     var powerOnAll: Bool { (settings["power_on"].string ?? "restore") == "all" }
     var houseOnLabel: String { !litLights.isEmpty || powerOnAll ? "All on" : "Lights back on" }
-    func allOff() { Haptics.play("medium"); turn(["type": "level", "target": "h:all", "level": "off"]) }
+    func allOff() { Haptics.thunk(); lullNow("house"); turn(["type": "level", "target": "h:all", "level": "off"]) }
     func allOn() {
         Haptics.play("medium")
         if !litLights.isEmpty || powerOnAll { turn(["type": "level", "target": "h:all", "level": "on"]) }
@@ -722,7 +735,8 @@ final class HomeStore {
     }
     var houseLevelTargets: [String] { litLights.isEmpty ? lamps.map(\.id) : litLights.map(\.id) }
     func goodnight() {
-        Haptics.play("heavy")
+        Haptics.thunk()
+        lullNow("night", for: 2.4)
         turn(["type": "level", "target": "h:all", "level": "off"])
         for d in controllable {
             if d.domain == "cover" { Task { await run(["type": "lower", "target": .s("d:\(d.id)")]) } }
@@ -731,11 +745,12 @@ final class HomeStore {
     }
 
     func toggleRoom(_ rid: String) {
-        Haptics.play("light")
-        turn(["type": "level", "target": .s("a:\(rid)"), "level": roomOnCount(rid) > 0 ? "off" : "on"])
+        let off = roomOnCount(rid) > 0
+        if off { Haptics.thunk(); lullNow(rid) } else { Haptics.play("medium") }
+        turn(["type": "level", "target": .s("a:\(rid)"), "level": off ? "off" : "on"])
     }
     func roomPower(_ rid: String, on: Bool) {
-        Haptics.play("light")
+        if !on { Haptics.thunk(); lullNow(rid) } else { Haptics.play("medium") }
         turn(["type": "level", "target": .s("a:\(rid)"), "level": on ? "on" : "off"])
     }
     func toggleLight(_ id: String) {
@@ -743,6 +758,7 @@ final class HomeStore {
         guard let d = dev(id) else { return }
         if d.domain == "fan" { setFan(id, isOn(id) ? .off : .medium); return }
         if d.domain == "cover" { Task { await run(["type": level(id) > 0 ? "lower" : "raise", "target": .s("d:\(id)")]) }; return }
+        if isOn(id) && d.isLamp { Haptics.play("medium"); lullNow("d:\(id)") }
         turn(["type": "level", "target": .s("d:\(id)"), "level": isOn(id) ? "off" : "on"])
     }
     func setFan(_ id: String, _ s: FanSpeed) {

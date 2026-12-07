@@ -16,6 +16,7 @@ struct RootView: View {
         let stage = self.stage
         ZStack {
             stage.color.ignoresSafeArea()
+            StageGlow(stage: stage)
             if home.signedIn {
                 Shell()
             } else {
@@ -26,7 +27,9 @@ struct RootView: View {
         .environment(router)
         .environment(posture)
         .environment(\.stage, stage)
-        .animation(.easeInOut(duration: 0.4), value: stage)
+        .overlay { if home.lull == "night" { GoodnightSweep().transition(.move(edge: .top)) } }
+        .animation(.easeInOut(duration: 0.7), value: home.lull == "night")
+        .animation(.easeInOut(duration: home.lull != nil ? 0.7 : 0.4), value: stage)
         .preferredColorScheme(.light)
         .tint(stage.accent)
         .onChange(of: stage.ink, initial: true) { _, ink in CasetaHostingController.paleStage = ink != .white }
@@ -45,18 +48,26 @@ extension RootView {
     /// A lit lamp's own page, and a lit room on Home, take the colors of the light they show
     var stage: Stage {
         guard home.signedIn else { return Stage() }
+        let lull = home.lull
+        if lull == "night" { return .night }
         if let last = (router.paths[router.section] ?? []).last {
-            if case .light(let id) = last, home.dev(id)?.isLamp == true, home.isOn(id) { return Stage(light: home.tint(id)) }
-            if case .room(let id) = last {
-                let ids = home.roomLights(id).map(\.id)
-                if ids.contains(where: home.isOn) { return Stage(light: home.tint(of: ids)) }
+            if case .light(let id) = last, home.dev(id)?.isLamp == true {
+                if lull == "d:\(id)" { return .night }
+                if home.isOn(id) { return Stage(light: home.tint(id), level: home.level(id)) }
             }
+            if case .room(let id) = last { return roomStage(id, lull: lull) }
             return Stage()
         }
-        if router.section == .home, router.place != "house" {
-            let ids = home.roomLights(router.place).map(\.id)
-            if ids.contains(where: home.isOn) { return Stage(light: home.tint(of: ids)) }
+        if router.section == .home {
+            if router.place == "house" { return lull == "house" ? .night : Stage() }
+            return roomStage(router.place, lull: lull)
         }
+        return Stage()
+    }
+    private func roomStage(_ id: String, lull: String?) -> Stage {
+        if lull == id || lull == "house" { return .night }
+        let ids = home.roomLights(id).map(\.id)
+        if ids.contains(where: home.isOn) { return Stage(light: home.tint(of: ids), level: home.roomLevel(id)) }
         return Stage()
     }
 }

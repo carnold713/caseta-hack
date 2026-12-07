@@ -110,9 +110,19 @@ struct Stage: Equatable {
     var ink: Color = .white
     var accent: Color = Theme.blue
     var soft: Color = Theme.blueSoft
+    /// how much light spills into the header: 0 for none, 1 for a lamp at full
+    var glow: Double = 0
 
     init() {}
-    init(light raw: Color) {
+    /// The lights have just gone out here: the page falls dark for a moment before it settles
+    static let night: Stage = {
+        var s = Stage()
+        s.color = Color(hex: 0x0A1026)
+        s.sheet = Theme.bg.mixed(with: Color(hex: 0x0A1026), 0.14)
+        return s
+    }()
+    init(light raw: Color, level: Int = 100) {
+        glow = Double(max(0, min(100, level))) / 100
         let c = raw.staged
         color = c
         sheet = c.mixed(with: .white, 0.84)
@@ -192,5 +202,44 @@ struct ArtImage: View {
         } else {
             Image(systemName: "lightbulb").resizable().scaledToFit().foregroundStyle(Theme.text3).padding(8)
         }
+    }
+}
+
+
+/// Light spilling down from the top of a lit page, breathing slowly. Its strength follows the brightness.
+struct StageGlow: View {
+    let stage: Stage
+    @State private var breath = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        let c = stage.color.mixed(with: .white, 0.6)
+        GeometryReader { g in
+            let w = max(g.size.width, 300)
+            Ellipse().fill(RadialGradient(colors: [c.opacity(0.85), c.opacity(0.3), c.opacity(0)], center: .center, startRadius: 0, endRadius: w * 0.62))
+                .frame(width: w * 1.24, height: w * 0.9)
+                .scaleEffect(breath ? 1.08 : 0.94)
+                .position(x: g.size.width / 2, y: 40)
+                .opacity(stage.glow <= 0 ? 0 : 0.25 + 0.75 * stage.glow)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .onAppear { if !still { withAnimation(.easeInOut(duration: 3.8).repeatForever(autoreverses: true)) { breath = true } } }
+    }
+}
+
+/// Goodnight: the night comes down over the house
+struct GoodnightSweep: View {
+    @State private var shown = false
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Color(hex: 0x05081A), Color(hex: 0x0A1026), Color(hex: 0x16204A)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+            VStack(spacing: 14) {
+                Image(systemName: "moon.stars.fill").font(.system(size: 54)).foregroundStyle(.white)
+                    .symbolEffect(.bounce, value: shown)
+                Text("Goodnight").font(.title2.weight(.bold)).foregroundStyle(.white)
+            }
+            .opacity(shown ? 1 : 0).offset(y: shown ? 0 : -18)
+        }
+        .onAppear { withAnimation(.easeOut(duration: 0.5).delay(0.35)) { shown = true } }
     }
 }

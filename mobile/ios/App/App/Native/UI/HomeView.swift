@@ -292,13 +292,16 @@ struct HousePane: View {
 
     var body: some View {
         let lit = home.litLights.count
+        let late = NowCard.phase(home) == .night
         VStack(alignment: .leading, spacing: 26) {
             VStack(spacing: 12) {
+                // the hour leads: Goodnight comes first once the house's quiet hours start
+                if late && lit > 0 { GoodnightButton() } else { NowCard() }
                 LevelCard(level: home.houseLevel, on: lit > 0, caption: lit == 0 ? "Every light is off" : lit == 1 ? "1 light on" : "\(lit) lights on",
                           tint: home.tint(of: home.lamps.map(\.id)),
                           onBegin: { start = Dictionary(uniqueKeysWithValues: home.houseLevelTargets.map { ($0, home.level($0)) }) },
                           onChange: { home.setLevels(key: "house", start: start, to: $0) })
-                GoodnightButton()
+                if !(late && lit > 0) { GoodnightButton() }
             }
             TimersStrip()
             if !showRooms { ScenesRow() }
@@ -406,7 +409,7 @@ struct GoodnightButton: View {
         .onLongPressGesture(minimumDuration: 0.9, maximumDistance: 30) {
             home.goodnight()
             withAnimation { progress = 0; holding = false }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { router.nightstand = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { router.nightstand = true }
         } onPressingChanged: { pressing in
             holding = pressing
             if pressing { Haptics.play("light"); withAnimation(.linear(duration: 0.9)) { progress = 1 } }
@@ -584,5 +587,79 @@ struct RoomLightKeys: View {
                 .presentationCornerRadius(Theme.sheetRadius)
             }
         }
+    }
+}
+
+
+/// What fits the hour, first on Home: the morning's scene, lights left on in daylight, the evening's scene.
+/// Nothing shows when the hour has nothing to offer.
+struct NowCard: View {
+    @Environment(HomeStore.self) private var home
+    enum Phase { case morning, day, evening, night }
+
+    static func minutes(_ hm: String?) -> Int? {
+        guard let p = hm?.split(separator: ":"), p.count >= 2, let h = Int(p[0]), let m = Int(p[1]) else { return nil }
+        return h * 60 + m
+    }
+    static func phase(_ home: HomeStore, at date: Date = Date()) -> Phase {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+        let now = (c.hour ?? 12) * 60 + (c.minute ?? 0)
+        let sunrise = minutes(home.sun["sunrise"].string) ?? 390
+        let sunset = minutes(home.sun["sunset"].string) ?? 1080
+        let night = minutes(home.settings["night_start"].string) ?? 1350
+        // quiet hours that start after midnight belong to the small hours
+        let late = night >= 720 ? (now >= night || now < 240) : (now >= night && now < 240)
+        if late { return .night }
+        if now >= sunset - 30 { return .evening }
+        if now < max(sunrise + 180, 600) && now >= 240 { return .morning }
+        return .day
+    }
+
+    private func scene(_ moods: [String], _ words: [String]) -> Scene? {
+        let house = home.scenes.filter { $0.area == nil }
+        return house.first { moods.contains($0.mood ?? "") } ?? house.first { s in words.contains { s.name.localizedCaseInsensitiveContains($0) } }
+    }
+
+    var body: some View {
+        TimelineView(.everyMinute) { t in
+            let phase = NowCard.phase(home, at: t.date)
+            let lit = home.litLights.count
+            switch phase {
+            case .morning:
+                if let s = scene(["bright"], ["morning", "bright", "day"]) {
+                    row("sunrise.fill", "Morning", home.sun["sunrise"].string.map { "Sunrise at \(ClockRow.words($0))" } ?? "Start the day", s.name) { home.runScene(s) }
+                }
+            case .day:
+                if lit > 0 {
+                    row("sun.max.fill", "Daylight", lit == 1 ? "1 light is on" : "\(lit) lights are on", "Turn off") { home.allOff() }
+                }
+            case .evening:
+                if let s = scene(["relax", "dinner", "movie"], ["evening", "relax", "wind", "dinner", "cozy"]) {
+                    row("sunset.fill", "Evening", home.sun["sunset"].string.map { "Sunset at \(ClockRow.words($0))" } ?? "The sun is down", s.name) { home.runScene(s) }
+                }
+            case .night:
+                EmptyView()
+            }
+        }
+    }
+
+    private func row(_ symbol: String, _ title: String, _ sub: String, _ action: String, _ run: @escaping () -> Void) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: symbol).symbolRenderingMode(.multicolor).font(.system(size: 18))
+                .frame(width: 44, height: 44).background(Color.accentColor.opacity(0.12), in: Circle())
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.body.weight(.bold)).foregroundStyle(Theme.text1)
+                Text(sub).font(.footnote).foregroundStyle(Theme.text3).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Button(action: run) {
+                Text(action).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                    .padding(.horizontal, 16).frame(minHeight: 40)
+                    .background(Color.accentColor, in: Capsule())
+            }
+            .buttonStyle(Pressable())
+        }
+        .padding(12)
+        .card(24)
     }
 }
