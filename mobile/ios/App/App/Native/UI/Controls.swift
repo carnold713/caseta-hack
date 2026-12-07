@@ -26,32 +26,28 @@ struct LevelSlider: View {
             }
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: lifted)
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { v in
-                        if drag == nil { startValue = value; onBegin(); lastTick = value / 5; Haptics.play("light") }
-                        // the bar goes where the finger is; the tank moves by how far the finger travels, so a touch
-                        // never jumps the light
-                        var raw: Double
-                        if vertical {
-                            let run: CGFloat = max(1, g.size.height - 56)
-                            raw = Double(startValue) - Double(v.translation.height / run) * 100
-                        } else {
-                            let knob: CGFloat = g.size.height - 10
-                            let run: CGFloat = max(1, g.size.width - 10 - knob)
-                            let x: CGFloat = v.location.x - 5 - knob / 2
-                            raw = Double(x / run) * 100
-                        }
-                        let n = Int(max(0, min(100, raw)).rounded())
-                        if n / 5 != lastTick { lastTick = n / 5; if n == 0 || n == 100 { Haptics.play("medium") } else { Haptics.tick(n) } }
-                        if n != drag { drag = n; onChange(n) }
-                    }
-                    .onEnded { _ in
-                        let n = drag ?? value
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { drag = nil }
-                        onEnd(n)
-                    }
-            )
+            // the tank takes any touch; a level bar only takes a finger that sets off sideways, so one that sets off
+            // up or down scrolls the page as it would anywhere else
+            .gesture(vertical ? DragGesture(minimumDistance: 0)
+                .onChanged { v in
+                    let run: CGFloat = max(1, g.size.height - 56)
+                    // the tank moves by how far the finger travels, so a touch never jumps the light
+                    if drag == nil { begin() }
+                    let up: Double = Double(v.translation.height / run) * 100
+                    move(Double(startValue) - up)
+                }
+                .onEnded { _ in finish() } : nil)
+            .gesture(SidewaysPan(enabled: !vertical, onMove: { p in
+                if drag == nil { begin() }
+                // the bar goes where the finger is
+                move(barLevel(p.x, g.size))
+            }, onEnd: { finish() }))
+            // a tap on a level bar sends it there
+            .onTapGesture { p in
+                guard !vertical else { return }
+                let n = Int(max(0, min(100, barLevel(p.x, g.size))).rounded())
+                onBegin(); Haptics.tick(n); onChange(n); onEnd(n)
+            }
         }
         .frame(height: vertical ? nil : height)
         .accessibilityElement()
@@ -61,6 +57,25 @@ struct LevelSlider: View {
             let n = max(0, min(100, value + (dir == .increment ? 10 : -10)))
             onChange(n); onEnd(n)
         }
+    }
+
+    private func barLevel(_ x: CGFloat, _ size: CGSize) -> Double {
+        let knob: CGFloat = size.height - 10
+        let run: CGFloat = max(1, size.width - 10 - knob)
+        let along: CGFloat = x - 5 - knob / 2
+        return Double(along / run) * 100
+    }
+    private func begin() { startValue = value; onBegin(); lastTick = value / 5; Haptics.play("light") }
+    private func move(_ raw: Double) {
+        let n = Int(max(0, min(100, raw)).rounded())
+        if n / 5 != lastTick { lastTick = n / 5; if n == 0 || n == 100 { Haptics.play("medium") } else { Haptics.tick(n) } }
+        if n != drag { drag = n; onChange(n) }
+    }
+    private func finish() {
+        guard drag != nil else { return }
+        let n = drag ?? value
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { drag = nil }
+        onEnd(n)
     }
 
     private func bar(_ size: CGSize, shown: Int, lifted: Bool) -> some View {
@@ -136,6 +151,15 @@ struct LevelDial: View {
     @Environment(\.accessibilityReduceMotion) private var still
     private let width: CGFloat = 30
 
+    /// The level a point on the ring stands for: the arc runs 270 degrees from lower left round to lower right
+    static func level(at p: CGPoint, around c: CGPoint) -> Int {
+        var a = atan2(p.y - c.y, p.x - c.x) * 180 / .pi
+        a = (a - 135).truncatingRemainder(dividingBy: 360); if a < 0 { a += 360 }
+        // the gap at the bottom belongs to whichever end is nearer
+        let t = a <= 270 ? a / 270 : (a > 315 ? 0 : 1)
+        return Int((t * 100).rounded())
+    }
+
     var body: some View {
         GeometryReader { g in
             let side = min(g.size.width, g.size.height)
@@ -170,7 +194,22 @@ struct LevelDial: View {
                     .shadow(color: Color(hex: 0x0B1E4A).opacity(lifted ? 0.32 : 0.2), radius: lifted ? 10 : 4, y: lifted ? 5 : 2)
                     .frame(width: width + 8, height: width + 8)
                     .scaleEffect(lifted ? 1.15 : 1)
+                    // only the knob drags: its reach is a little wider than it looks
+                    .padding(12).contentShape(Circle())
                     .offset(x: r * cos(angle.radians), y: r * sin(angle.radians))
+                    .gesture(
+                        DragGesture(minimumDistance: 0, coordinateSpace: .named("dial"))
+                            .onChanged { v in
+                                let c = CGPoint(x: g.size.width / 2, y: g.size.height / 2)
+                                if drag == nil { lastTick = value / 5; Haptics.play("light") }
+                                let n = Self.level(at: v.location, around: c)
+                                // the knob never leaps across the gap from one end to the other
+                                if abs(n - (drag ?? value)) > 60 { if drag == nil { drag = value }; return }
+                                if n / 5 != lastTick { lastTick = n / 5; if n == 0 || n == 100 { Haptics.play("medium") } else { Haptics.tick(n) } }
+                                if n != drag { drag = n; onChange(n) }
+                            }
+                            .onEnded { _ in withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { drag = nil } }
+                    )
                 Button(action: onPower) {
                     VStack(spacing: 2) {
                         Text(shown > 0 ? "\(shown)%" : "Off").font(.system(size: 52, weight: .bold)).foregroundStyle(Theme.text1)
@@ -191,28 +230,15 @@ struct LevelDial: View {
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: lifted)
             .onAppear { if !still { withAnimation(.easeInOut(duration: 3.4).repeatForever(autoreverses: true)) { breath = true } } }
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { v in
-                        let c = CGPoint(x: g.size.width / 2, y: g.size.height / 2)
-                        if drag == nil {
-                            // only the ring takes the finger: the middle is the power button's
-                            let d = hypot(v.startLocation.x - c.x, v.startLocation.y - c.y)
-                            guard d > r - width - 6 else { return }
-                            lastTick = value / 5; Haptics.play("light")
-                        }
-                        var a = atan2(v.location.y - c.y, v.location.x - c.x) * 180 / .pi
-                        a = (a - 135).truncatingRemainder(dividingBy: 360); if a < 0 { a += 360 }
-                        // the gap at the bottom belongs to whichever end is nearer
-                        let t = a <= 270 ? a / 270 : (a > 315 ? 0 : 1)
-                        let n = Int((t * 100).rounded())
-                        // the knob never leaps across the gap from one end to the other
-                        if let d = drag, abs(n - d) > 60 { return }
-                        if n / 5 != lastTick { lastTick = n / 5; if n == 0 || n == 100 { Haptics.play("medium") } else { Haptics.tick(n) } }
-                        if n != drag { drag = n; onChange(n) }
-                    }
-                    .onEnded { _ in withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { drag = nil } }
-            )
+            .coordinateSpace(name: "dial")
+            // a tap on the ring sends the knob there; a finger sliding over the ring scrolls the page as anywhere else
+            .onTapGesture(coordinateSpace: .named("dial")) { p in
+                let c = CGPoint(x: g.size.width / 2, y: g.size.height / 2)
+                let d = hypot(p.x - c.x, p.y - c.y)
+                guard abs(d - r) <= width / 2 + 10 else { return }
+                let n = Self.level(at: p, around: c)
+                Haptics.tick(n); onChange(n)
+            }
         }
         .aspectRatio(1, contentMode: .fit)
         .accessibilityElement(children: .contain)
@@ -602,3 +628,39 @@ struct CardGroup<Content: View>: View {
 }
 
 struct Hairline: View { var body: some View { Rectangle().fill(Theme.line).frame(height: 1).padding(.leading, 70) } }
+
+
+/// A drag that only begins when the finger sets off sideways. One that sets off up or down is left to the page, which
+/// scrolls; once this one has begun, the page stays put under it.
+struct SidewaysPan: UIGestureRecognizerRepresentable {
+    var enabled = true
+    var onMove: (CGPoint) -> Void
+    var onEnd: () -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard let p = g as? UIPanGestureRecognizer else { return true }
+            let v = p.velocity(in: p.view)
+            return abs(v.x) > abs(v.y)
+        }
+        // the page waits for this one to say no before it scrolls, so a drag that leans a little is still a drag
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other is UIPanGestureRecognizer && other.view is UIScrollView
+        }
+    }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let g = UIPanGestureRecognizer()
+        g.delegate = context.coordinator
+        g.isEnabled = enabled
+        return g
+    }
+    func updateUIGestureRecognizer(_ g: UIPanGestureRecognizer, context: Context) { g.isEnabled = enabled }
+    func handleUIGestureRecognizerAction(_ g: UIPanGestureRecognizer, context: Context) {
+        switch g.state {
+        case .began, .changed: onMove(context.converter.localLocation)
+        case .ended, .cancelled, .failed: onEnd()
+        default: break
+        }
+    }
+}
