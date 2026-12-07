@@ -2,10 +2,10 @@ import SwiftUI
 
 /// The app's frame, chosen by the screen and how the phone is held:
 ///  · an iPhone: a tab bar along the bottom
-///  · iPhone Duo closed (the cover screen): one page with a vertical rail of sections down the right edge
-///  · iPhone Duo opened flat: two pages side by side, the section and what was opened from it, the rail on the right
+///  · iPhone Duo: the same tabs, which the system puts in its vertical bar beside the time and signal
+///  · iPhone Duo opened flat: two pages side by side, the section and what was opened from it
 ///  · iPhone Duo half open like a laptop (the fold across the screen): the top half is a display of the house, the
-///    bottom half its controls, the rail beside them
+///    bottom half its controls
 struct RootView: View {
     @Environment(HomeStore.self) private var home
     @Environment(\.scenePhase) private var phase
@@ -51,10 +51,9 @@ struct Shell: View {
             let mode = mode(g.size)
             ZStack(alignment: .top) {
                 switch mode {
-                case .phone: PhoneTabs()
-                case .rail: RailLayout { SectionStack(section: router.section) }
-                case .book: RailLayout { BookLayout(size: g.size) }
-                case .laptop: LaptopLayout(size: g.size)
+                case .phone, .rail: SectionTabs { SectionStack(section: $0) }
+                case .book: SectionTabs { _ in BookLayout(size: g.size) }
+                case .laptop: SectionTabs { _ in LaptopLayout(size: g.size) }
                 }
                 ErrorBanner()
             }
@@ -77,6 +76,7 @@ struct Shell: View {
         case "rail": return .rail
         case "book": return .book
         case "laptop": return .laptop
+        case "phone": return .phone
         default: break
         }
         #endif
@@ -89,16 +89,19 @@ struct Shell: View {
     }
 }
 
-// ---------------------------------------------------------------- iPhone
-struct PhoneTabs: View {
+// ---------------------------------------------------------------- Sections
+/// The sections as system tabs. On an iPhone they're the tab bar along the bottom; on the iPhone Duo the system
+/// moves them into its vertical bar, the column down the right edge with the time and the signal, so the app's
+/// navigation sits in the same strip as the status. Only the chosen section's page is built.
+struct SectionTabs<Content: View>: View {
     @Environment(Router.self) private var router
+    @ViewBuilder var content: (AppSection) -> Content
     var body: some View {
-        @Bindable var router = router
         TabView(selection: Binding(get: { router.section.isTab ? router.section : .home }, set: { router.go($0) })) {
             ForEach(AppSection.tabs) { s in
-                SectionStack(section: s)
-                    .tabItem { Label(s.title, systemImage: s.symbol) }
-                    .tag(s)
+                Tab(s.title, systemImage: s.symbol, value: s) {
+                    if router.section == s || (!router.section.isTab && s == .home) { content(s) } else { Theme.bg }
+                }
             }
         }
     }
@@ -150,63 +153,6 @@ struct DestView: View {
 }
 
 // ---------------------------------------------------------------- iPhone Duo
-/// The section rail down the right edge, beside whatever the layout puts to its left.
-struct RailLayout<Content: View>: View {
-    @ViewBuilder var content: () -> Content
-    var body: some View {
-        HStack(spacing: 0) {
-            content()
-            NavRail()
-        }
-    }
-}
-
-struct NavRail: View {
-    @Environment(Router.self) private var router
-    @Environment(HomeStore.self) private var home
-    var compact = false
-
-    var body: some View {
-        VStack(spacing: compact ? 4 : 10) {
-            ForEach(AppSection.allCases) { s in
-                let sel = router.section == s
-                Button { router.go(s) } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: s.symbol)
-                            .symbolVariant(sel ? .fill : .none)
-                            .font(.system(size: compact ? 18 : 20, weight: .medium))
-                            .frame(width: 48, height: compact ? 32 : 36)
-                            .background(sel ? Theme.teal.opacity(0.22) : .clear, in: Capsule())
-                        if !compact {
-                            Text(s.title).font(.system(size: 10, weight: .medium))
-                        }
-                    }
-                    .foregroundStyle(sel ? Theme.teal : Theme.text3)
-                    .frame(width: 64)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(s.title)
-                .accessibilityAddTraits(sel ? .isSelected : [])
-            }
-            Spacer(minLength: 0)
-            Button { home.allOff() } label: {
-                Image(systemName: "power").font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(home.litLights.isEmpty ? Theme.text3 : Theme.tileOnInk)
-                    .frame(width: 48, height: 48)
-                    .background(home.litLights.isEmpty ? AnyShapeStyle(Theme.surface) : AnyShapeStyle(Theme.copper), in: Circle())
-            }
-            .buttonStyle(Pressable())
-            .accessibilityLabel("All off")
-        }
-        .padding(.vertical, 12)
-        .frame(width: 72)
-        .frame(maxHeight: .infinity)
-        .background(Theme.bg)
-        .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 1) }
-    }
-}
-
 /// Opened flat: the section on the left, what was opened from it on the right, split at the fold.
 struct BookLayout: View {
     @Environment(Router.self) private var router
@@ -270,11 +216,8 @@ struct LaptopLayout: View {
                 LaptopDisplay()
                     .frame(height: top)
                 Color.black.frame(height: gap)
-                HStack(spacing: 0) {
-                    SectionStack(section: router.section)
-                    NavRail(compact: true)
-                }
-                .frame(maxHeight: .infinity)
+                SectionStack(section: router.section)
+                    .frame(maxHeight: .infinity)
             }
         }
     }
