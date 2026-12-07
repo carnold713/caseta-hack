@@ -122,6 +122,7 @@ struct DestView: View {
         case .remotes: RemotesView()
         case .remote(let id): RemoteView(remoteId: id)
         case .routine(let id): RoutineView(routineId: id)
+        case .scene(let id): SceneEditView(sceneId: id)
         case .activity: ActivityView()
         case .devices: DevicesView()
         case .web(let route, let title): WebPage(route: route, title: title).pushedSheet(title)

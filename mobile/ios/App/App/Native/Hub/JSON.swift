@@ -13,7 +13,7 @@ enum JSON: Equatable, Hashable {
     init(_ any: Any?) {
         switch any {
         case nil, is NSNull: self = .null
-        case let b as Bool where type(of: b) == Bool.self: self = .bool(b)
+        // a number that is 0 or 1 also casts to Bool, so only what JSON itself called true or false is a bool
         case let n as NSNumber:
             if CFGetTypeID(n) == CFBooleanGetTypeID() { self = .bool(n.boolValue) } else { self = .number(n.doubleValue) }
         case let s as String: self = .string(s)

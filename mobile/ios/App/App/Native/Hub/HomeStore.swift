@@ -598,6 +598,41 @@ final class HomeStore {
         editConfig { c in c["presets"] = .array(c["presets"].array + [p]) }
     }
 
+    /// How one device is right now, as a scene keeps it
+    func sceneLevelNow(_ id: String) -> JSON? {
+        guard let d = dev(id), d.domain != "cover" else { return nil }
+        if d.domain == "fan" { return .s(states[id]?.fanSpeed ?? "Off") }
+        let lv = level(id)
+        if let st = states[id], (d.ct || d.color), lv > 0 {
+            if let hex = st.hex, d.color { return ["level": .n(lv), "hex": .s(hex)] }
+            if let k = st.kelvin { return ["level": .n(lv), "kelvin": .n(k)] }
+        }
+        return .n(lv)
+    }
+
+    /// Change one scene in place
+    func updateScene(_ id: String, _ change: (inout JSON) -> Void) {
+        editConfig { c in c["presets"] = .array(c["presets"].array.map { var p = $0; if p["id"].string == id { change(&p); p["edited"] = true }; return p }) }
+    }
+
+    /// Set one light's brightness in a scene, keeping the color the scene had for it
+    func setSceneLevel(_ id: String, device: String, level: Int) {
+        updateScene(id) { p in
+            var lv = p["levels"]
+            if case .object = lv[device] { var o = lv[device]; o["level"] = .n(level); lv[device] = o } else { lv[device] = .n(level) }
+            p["levels"] = lv
+        }
+    }
+
+    /// Make a scene match how its lights are right now
+    func recaptureScene(_ id: String) {
+        updateScene(id) { p in
+            var lv = p["levels"]
+            for k in lv.object.keys { if let now = sceneLevelNow(k) { lv[k] = now } }
+            p["levels"] = lv
+        }
+    }
+
     func renameScene(_ id: String, _ name: String) {
         editConfig { c in c["presets"] = .array(c["presets"].array.map { var p = $0; if p["id"].string == id { p["name"] = .s(name); p["edited"] = true }; return p }) }
     }

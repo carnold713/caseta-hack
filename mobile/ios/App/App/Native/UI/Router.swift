@@ -36,6 +36,7 @@ enum Dest: Hashable {
     case remotes
     case remote(String)
     case routine(String)
+    case scene(String)
     case activity
     case devices
     case web(String, String)     // a page of the web app kept for setup: route, title
