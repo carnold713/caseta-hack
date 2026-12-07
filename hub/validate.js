@@ -75,7 +75,15 @@ function validateAction(a, where) {
       // or {follow: true}: a lamp paused by a colour set by hand follows the day again
       if (!isTarget(a.target)) fail(`${where}: color needs a target`);
       if (a.follow === true) { if (a.kelvin != null || a.hex != null) fail(`${where}: follow the day or a colour, one of them`); break; }
-      checkColorPair(a, where);
+      // a look for the lamps that have one: several colours along a gradient light, or a built in effect by name
+      if (a.gradient != null || a.effect != null) {
+        if (a.kelvin != null || a.hex != null || (a.gradient != null && a.effect != null)) fail(`${where}: a white, a colour, a gradient or an effect, one of them`);
+        if (a.gradient != null) {
+          if (!(Array.isArray(a.gradient) && a.gradient.length >= 2 && a.gradient.length <= 5 && a.gradient.every(isHex))) fail(`${where}: gradient must be 2 to 5 colours as #rrggbb`);
+          a.gradient = a.gradient.map(h => h.toLowerCase());
+        }
+        if (a.effect != null && !(typeof a.effect === 'string' && /^[a-z0-9_ -]{1,40}$/i.test(a.effect))) fail(`${where}: effect must be a name`);
+      } else checkColorPair(a, where);
       if (a.level != null && !isLevel(a.level)) fail(`${where}: color level must be 0-100`);
       if (a.fade != null && !(typeof a.fade === 'number' && a.fade >= 0 && a.fade <= 60)) fail(`${where}: fade must be 0-60 seconds`);
       break;
