@@ -61,6 +61,8 @@ final class Router {
 
     func go(_ s: AppSection) {
         if s == section { paths[s] = [] }
+        // the Home button always lands on the house itself, out of whatever room was open
+        if s == .home { paths[.home] = []; withAnimation(.snappy) { place = "house" } }
         section = s
         Haptics.play("selection")
     }

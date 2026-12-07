@@ -114,7 +114,7 @@ struct HomeView: View {
                     }
                 }
                 .padding(.horizontal, 24)
-                PlaceCarousel(places: places, place: $router.place)
+                PlacePicker(places: places, place: $router.place)
             }
             .padding(.top, 10).padding(.bottom, 18)
 
@@ -146,35 +146,62 @@ struct HomeView: View {
     }
 }
 
-/// The names along the blue: the one at the left is where you are, the next ones wait, faded, to its right.
-struct PlaceCarousel: View {
+/// Where you are, in large type on the blue. Tap the name and the other places drop down beneath it to pick from.
+struct PlacePicker: View {
+    @Environment(HomeStore.self) private var home
     let places: [(id: String, name: String)]
     @Binding var place: String
+    @State private var open = false
 
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: 26) {
-                ForEach(places, id: \.id) { p in
-                    let sel = p.id == place
-                    VStack(spacing: 6) {
-                        Text(p.name).font(.system(size: 34, weight: .bold)).foregroundStyle(.white.opacity(sel ? 1 : 0.38)).lineLimit(1)
-                        Circle().fill(.white).frame(width: 6, height: 6).opacity(sel ? 1 : 0)
-                    }
-                    .animation(.snappy(duration: 0.25), value: sel)
-                    .contentShape(Rectangle())
-                    .onTapGesture { withAnimation(.snappy) { place = p.id } }
-                    .id(p.id)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(sel ? [.isButton, .isSelected] : .isButton)
+        let current = places.first { $0.id == place } ?? places.first
+        let others = places.filter { $0.id != current?.id }
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                Haptics.play("selection")
+                withAnimation(.snappy(duration: 0.3)) { open.toggle() }
+            } label: {
+                HStack(spacing: 10) {
+                    Text(current?.name ?? "").font(.system(size: 34, weight: .bold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
+                    Image(systemName: "chevron.down").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                        .frame(width: 30, height: 30).background(.white.opacity(0.18), in: Circle())
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                    Spacer(minLength: 0)
                 }
+                .contentShape(Rectangle())
             }
-            .scrollTargetLayout()
+            .buttonStyle(Pressable())
+            .accessibilityLabel("\(current?.name ?? ""), choose a room")
+            .accessibilityValue(open ? "Open" : "Closed")
+
+            if open {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(others, id: \.id) { p in
+                            let lit = p.id == "house" ? !home.litLights.isEmpty : home.roomOnCount(p.id) > 0
+                            Button {
+                                withAnimation(.snappy(duration: 0.3)) { place = p.id; open = false }
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Text(p.name).font(.system(size: 24, weight: .bold)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+                                    Circle().fill(.white).frame(width: 7, height: 7).opacity(lit ? 0.7 : 0)
+                                    Spacer(minLength: 8)
+                                    Text(p.id == "house" ? home.houseSummary : home.roomSummary(p.id)).font(.footnote.weight(.medium)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                                }
+                                .padding(.vertical, 9)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(Pressable())
+                        }
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollIndicators(.hidden)
+                .frame(height: min(CGFloat(others.count) * 49, 250))
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
-        .scrollTargetBehavior(.viewAligned)
-        .scrollPosition(id: Binding(get: { place }, set: { if let v = $0 { place = v } }), anchor: .leading)
-        .contentMargins(.leading, 24, for: .scrollContent)
-        .contentMargins(.trailing, 260, for: .scrollContent)
-        .scrollIndicators(.hidden)
+        .padding(.horizontal, 24)
         .clipped()
     }
 }
