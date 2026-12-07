@@ -22,12 +22,11 @@ struct RoutinesView: View {
                 if rs.isEmpty {
                     ContentUnavailableView("No routines yet", systemImage: "clock", description: Text("Tap + to have the lights do something on their own at a time, or at sunrise or sunset."))
                 }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12)], spacing: 12) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12, alignment: .top)], spacing: 12) {
                     ForEach(rs) { r in RoutineCard(routine: r) }
                 }
             }
             .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 40)
-            .frame(maxWidth: 640).frame(maxWidth: .infinity)
           }
           .scrollIndicators(.hidden)
           .sheetBody()
@@ -118,6 +117,7 @@ struct RoutineView: View {
                     Button("Delete routine", role: .destructive) { home.deleteRoutine(r.id); dismiss() }
                 }
             }
+            .besideBar()
             .pushedSheet(r.name)
             .onAppear { name = r.name }
             .onDisappear { if name != r.name && !name.isEmpty { home.updateRoutine(r.id) { $0["name"] = .s(name) } } }
@@ -189,6 +189,7 @@ struct ActivityView: View {
                 }
             }
         }
+        .besideBar()
         .pushedSheet("Activity")
     }
 }

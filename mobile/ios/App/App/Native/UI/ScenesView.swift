@@ -9,33 +9,56 @@ struct ScenesView: View {
     private let cols = [GridItem(.adaptive(minimum: 160), spacing: 12)]
 
     var body: some View {
+        GeometryReader { g in page(wide: g.size.width >= 700) }
+    }
+
+    /// One block per room that has scenes
+    private var sections: [AnyView] {
+        let byRoom = Dictionary(grouping: home.scenes) { $0.area ?? "" }
+        var out: [AnyView] = []
+        if let house = byRoom[""], !house.isEmpty { out.append(AnyView(group("Whole house", house))) }
+        for rid in home.rooms.map(\.id) where byRoom[rid] != nil { out.append(AnyView(group(home.roomName(rid), byRoom[rid] ?? [], room: rid))) }
+        if !home.lutronScenes.isEmpty {
+            out.append(AnyView(VStack(alignment: .leading, spacing: 12) {
+                Text("In the Lutron app").sectionTitle()
+                LazyVGrid(columns: cols, spacing: 12) {
+                    ForEach(home.lutronScenes) { s in
+                        SceneTile(name: s.name, sub: "Lutron", lutron: true, showing: false) { home.runLutronScene(s) }
+                            .contextMenu { Button(home.isPinned("s:\(s.id)") ? "Unpin" : "Pin to Home", systemImage: "pin") { home.togglePin("s:\(s.id)") } }
+                    }
+                }
+            }))
+        }
+        return out
+    }
+
+    private func page(wide: Bool) -> some View {
         VStack(spacing: 0) {
           BlueHeader(title: "Scenes") {
               CircleIconButton(symbol: "plus", label: "New scene from now") { newName = ""; naming = true }
           }
           ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                let byRoom = Dictionary(grouping: home.scenes) { $0.area ?? "" }
-                let roomIds = home.rooms.map(\.id).filter { byRoom[$0] != nil }
+            let blocks = sections
+            Group {
                 if home.scenes.isEmpty && home.lutronScenes.isEmpty {
                     ContentUnavailableView("No scenes yet", systemImage: "wand.and.stars", description: Text("Set the lights how you like them, then tap + to keep it as a scene."))
-                }
-                if let house = byRoom[""], !house.isEmpty { group("Whole house", house) }
-                ForEach(roomIds, id: \.self) { rid in group(home.roomName(rid), byRoom[rid] ?? [], room: rid) }
-                if !home.lutronScenes.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("In the Lutron app").sectionTitle()
-                        LazyVGrid(columns: cols, spacing: 12) {
-                            ForEach(home.lutronScenes) { s in
-                                SceneTile(name: s.name, sub: "Lutron", lutron: true, showing: false) { home.runLutronScene(s) }
-                                    .contextMenu { Button(home.isPinned("s:\(s.id)") ? "Unpin" : "Pin to Home", systemImage: "pin") { home.togglePin("s:\(s.id)") } }
+                } else if wide {
+                    // two columns of rooms, so an opened screen is filled rather than left blank
+                    HStack(alignment: .top, spacing: 28) {
+                        ForEach(0..<2, id: \.self) { c in
+                            VStack(alignment: .leading, spacing: 26) {
+                                ForEach(Array(blocks.enumerated()).filter { $0.offset % 2 == c }, id: \.offset) { $0.element }
                             }
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
                         }
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 26) {
+                        ForEach(Array(blocks.enumerated()), id: \.offset) { $0.element }
                     }
                 }
             }
             .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 40)
-            .frame(maxWidth: 640).frame(maxWidth: .infinity)
           }
           .scrollIndicators(.hidden)
           .sheetBody()

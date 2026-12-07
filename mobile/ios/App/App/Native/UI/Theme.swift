@@ -102,8 +102,19 @@ extension View {
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
     }
+    /// A list keeps its right margin beside the system's vertical bar, where the system would otherwise run its rows to the edge
+    func besideBar() -> some View { modifier(BesideBar()) }
     func sectionTitle() -> some View {
         font(.title3.weight(.bold)).foregroundStyle(Theme.text1)
+    }
+}
+
+private struct BesideBar: ViewModifier {
+    @State private var inset: CGFloat = 0
+    func body(content: Content) -> some View {
+        content
+            .padding(.trailing, inset > 0 ? 20 : 0)
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.trailing } action: { inset = $0 }
     }
 }
 

@@ -48,6 +48,7 @@ struct SettingsView: View {
                 Text("Caseta \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
             }
         }
+        .besideBar()
         .sheetBody()
       }
         .background(Theme.blue.ignoresSafeArea())
@@ -97,6 +98,7 @@ struct DevicesView: View {
                 }
             }
         }
+        .besideBar()
         .pushedSheet("Devices")
     }
 }

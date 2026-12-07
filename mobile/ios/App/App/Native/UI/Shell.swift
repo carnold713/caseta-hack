@@ -3,7 +3,7 @@ import SwiftUI
 /// The app's frame, chosen by the screen and how the phone is held:
 ///  · an iPhone: a tab bar along the bottom
 ///  · iPhone Duo: the same tabs, which the system puts in its vertical bar beside the time and signal
-///  · iPhone Duo opened flat: two pages side by side, the section and what was opened from it
+///  · iPhone Duo opened flat: pages lay themselves out wide (Home puts the rooms down the left, the room on the right)
 ///  · iPhone Duo half open like a laptop (the fold across the screen): the top half is a display of the house, the
 ///    bottom half its controls
 struct RootView: View {
@@ -44,48 +44,24 @@ struct Shell: View {
     @Environment(Router.self) private var router
     @Environment(Posture.self) private var posture
 
-    enum Mode { case phone, rail, book, laptop }
-
     var body: some View {
         GeometryReader { g in
-            let mode = mode(g.size)
             ZStack(alignment: .top) {
-                switch mode {
-                case .phone, .rail: SectionTabs { SectionStack(section: $0) }
-                case .book: SectionTabs { _ in BookLayout(size: g.size) }
-                case .laptop: SectionTabs { _ in LaptopLayout(size: g.size) }
-                }
+                if laptop(g.size) { SectionTabs { _ in LaptopLayout(size: g.size) } }
+                else { SectionTabs { SectionStack(section: $0) } }
                 ErrorBanner()
-            }
-            .onAppear { router.split = mode == .book }
-            .onChange(of: mode) { _, m in
-                withAnimation(.snappy) { router.split = m == .book }
-                if m != .book, !router.detail.isEmpty {
-                    // folding up: what was open beside the section goes on top of it
-                    router.paths[router.section, default: []] += router.detail
-                    router.detail = []
-                }
             }
         }
         .task { if !home.ready { home.connect() } }
     }
 
-    private func mode(_ size: CGSize) -> Mode {
+    /// half open with the fold across the screen
+    private func laptop(_ size: CGSize) -> Bool {
         #if DEBUG
-        switch ProcessInfo.processInfo.environment["CASETA_FORCE_MODE"] {
-        case "rail": return .rail
-        case "book": return .book
-        case "laptop": return .laptop
-        case "phone": return .phone
-        default: break
-        }
+        if ProcessInfo.processInfo.environment["CASETA_FORCE_MODE"] == "laptop" { return true }
         #endif
-        if posture.hinge || size.width >= 600 {
-            if let f = posture.horizontalFold, posture.status == .partlyOpen || f.minY > size.height * 0.25 { return .laptop }
-            if size.width >= 600 || posture.verticalFold != nil { return .book }
-            return posture.hinge ? .rail : .phone
-        }
-        return .phone
+        guard let f = posture.horizontalFold else { return false }
+        return posture.status == .partlyOpen || f.minY > size.height * 0.25
     }
 }
 
@@ -154,45 +130,6 @@ struct DestView: View {
 }
 
 // ---------------------------------------------------------------- iPhone Duo
-/// Opened flat: the section on the left, what was opened from it on the right, split at the fold.
-struct BookLayout: View {
-    @Environment(Router.self) private var router
-    @Environment(Posture.self) private var posture
-    let size: CGSize
-
-    var body: some View {
-        @Bindable var router = router
-        GeometryReader { g in
-            let fold = posture.verticalFold
-            let leftW = fold.map { max(280, $0.minX - g.frame(in: .global).minX) } ?? max(300, g.size.width * 0.46)
-            let gap = fold.map { max(0, $0.width) } ?? 1
-            HStack(spacing: 0) {
-                SectionStack(section: router.section)
-                    .frame(width: leftW)
-                Rectangle().fill(Theme.blueDeep).frame(width: gap)
-                NavigationStack(path: $router.detail) {
-                    DetailPlaceholder()
-                        .navigationDestination(for: Dest.self) { DestView(dest: $0) }
-                }
-                .frame(maxWidth: .infinity)
-            }
-        }
-    }
-}
-
-struct DetailPlaceholder: View {
-    @Environment(HomeStore.self) private var home
-    @Environment(Router.self) private var router
-    var body: some View {
-        // with nothing opened yet, the other page is what the section leads to: the rooms beside Home, the house beside
-        // everything else
-        // with nothing opened yet, the other page is the house at a glance
-        LaptopDisplay()
-            .ignoresSafeArea()
-            .toolbar(.hidden, for: .navigationBar)
-    }
-}
-
 /// Half open, like a laptop: the house on the top half as a display, the controls on the bottom half.
 struct LaptopLayout: View {
     @Environment(Router.self) private var router
@@ -207,7 +144,7 @@ struct LaptopLayout: View {
             VStack(spacing: 0) {
                 LaptopDisplay()
                     .frame(height: top)
-                Color.black.frame(height: gap)
+                Theme.blue.frame(height: gap)
                 SectionStack(section: router.section)
                     .frame(maxHeight: .infinity)
             }

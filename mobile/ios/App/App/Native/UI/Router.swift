@@ -47,9 +47,6 @@ enum Dest: Hashable {
 final class Router {
     var section: AppSection = .home
     var paths: [AppSection: [Dest]] = [:]
-    var detail: [Dest] = []
-    /// two panes are showing (iPhone Duo opened); pages open beside the section instead of over it
-    var split = false
     var nightstand = false
     /// what Home is showing: "house", or a room's id
     var place = "house"
@@ -59,19 +56,11 @@ final class Router {
     }
 
     func open(_ d: Dest) {
-        if split {
-            switch d {
-            case .light:
-                if case .room = detail.first { detail = Array(detail.prefix(1)) + [d] } else { detail = [d] }
-            default: detail = [d]
-            }
-        } else {
-            paths[section, default: []].append(d)
-        }
+        paths[section, default: []].append(d)
     }
 
     func go(_ s: AppSection) {
-        if s == section { paths[s] = []; if split { detail = [] } }
+        if s == section { paths[s] = [] }
         section = s
         Haptics.play("selection")
     }

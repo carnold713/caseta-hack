@@ -11,18 +11,22 @@ struct LightView: View {
     var body: some View {
         if let d = home.dev(deviceId) {
             let on = home.isOn(d.id)
-            ScrollView {
-                Group {
-                    switch d.domain {
-                    case "fan": FanControls(device: d)
-                    case "cover": ShadeControls(device: d)
-                    default: LampControls(device: d)
+            GeometryReader { g in
+                let wide = g.size.width >= 700
+                ScrollView {
+                    Group {
+                        switch d.domain {
+                        case "fan": FanControls(device: d)
+                        case "cover": ShadeControls(device: d, wide: wide)
+                        default: LampControls(device: d, wide: wide)
+                        }
                     }
+                    .padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 40)
+                    .frame(maxWidth: wide ? 760 : 520).frame(maxWidth: .infinity)
+                    .frame(minHeight: wide ? g.size.height : nil)
                 }
-                .padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 40)
-                .frame(maxWidth: 520).frame(maxWidth: .infinity)
+                .scrollIndicators(.hidden)
             }
-            .scrollIndicators(.hidden)
             .pushedSheet(d.name)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -67,6 +71,7 @@ struct BigValue: View {
 struct LampControls: View {
     @Environment(HomeStore.self) private var home
     let device: Device
+    var wide = false
     @State private var sheet: Extra?
 
     enum Extra: String, Identifiable { case white, colour, timer; var id: String { rawValue } }
@@ -74,11 +79,20 @@ struct LampControls: View {
     var body: some View {
         let on = home.isOn(device.id)
         let level = home.level(device.id)
-        VStack(spacing: 28) {
+        // on a wide page the tank stands on the left, the number and the pills to its right
+        let layout = wide ? AnyLayout(HStackLayout(alignment: .center, spacing: 56)) : AnyLayout(VStackLayout(spacing: 28))
+        layout {
+          if wide && device.isDimmer {
+              LevelSlider(value: level, vertical: true, onChange: { home.setLevel(device.id, $0) })
+                  .frame(width: 172, height: 340)
+          }
+          VStack(spacing: 28) {
             if device.isDimmer {
                 BigValue(value: on ? "\(level)%" : "Off", caption: "Brightness")
-                LevelSlider(value: level, vertical: true, onChange: { home.setLevel(device.id, $0) })
-                    .frame(width: 172, height: 340)
+                if !wide {
+                    LevelSlider(value: level, vertical: true, onChange: { home.setLevel(device.id, $0) })
+                        .frame(width: 172, height: 340)
+                }
             } else {
                 BigValue(value: on ? "On" : "Off", caption: home.roomName(home.roomId(of: device)))
                 Button { home.toggleLight(device.id) } label: {
@@ -93,6 +107,8 @@ struct LampControls: View {
                 if device.color { PillButton(title: "Colour", symbol: "paintpalette") { sheet = .colour } }
                 TimerPill(device: device) { sheet = .timer }
             }
+          }
+          .frame(maxWidth: wide ? 360 : nil)
         }
         .sheet(item: $sheet) { which in
             VStack(alignment: .leading, spacing: 18) {
@@ -245,17 +261,22 @@ struct FanControls: View {
 struct ShadeControls: View {
     @Environment(HomeStore.self) private var home
     let device: Device
+    var wide = false
     var body: some View {
         let l = home.level(device.id)
-        VStack(spacing: 28) {
+        let layout = wide ? AnyLayout(HStackLayout(alignment: .center, spacing: 56)) : AnyLayout(VStackLayout(spacing: 28))
+        layout {
+          if wide { LevelSlider(value: l, vertical: true, onChange: { home.setLevel(device.id, $0) }).frame(width: 172, height: 340) }
+          VStack(spacing: 28) {
             BigValue(value: l == 0 ? "Closed" : l >= 100 ? "Open" : "\(l)%", caption: l == 0 || l >= 100 ? "Shade" : "Open")
-            LevelSlider(value: l, vertical: true, onChange: { home.setLevel(device.id, $0) })
-                .frame(width: 172, height: 340)
+            if !wide { LevelSlider(value: l, vertical: true, onChange: { home.setLevel(device.id, $0) }).frame(width: 172, height: 340) }
             HStack(spacing: 10) {
                 PillButton(title: "Open", symbol: "arrow.up") { home.shade(device.id, "raise") }
                 PillButton(title: "Stop", symbol: "stop.fill") { home.shade(device.id, "stop") }
                 PillButton(title: "Close", symbol: "arrow.down") { home.shade(device.id, "lower") }
             }
+          }
+          .frame(maxWidth: wide ? 360 : nil)
         }
     }
 }

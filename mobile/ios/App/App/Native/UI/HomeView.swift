@@ -6,16 +6,101 @@ import SwiftUI
 struct HomeView: View {
     @Environment(HomeStore.self) private var home
     @Environment(Router.self) private var router
+    @Environment(Posture.self) private var posture
 
     private var places: [(id: String, name: String)] {
         [("house", home.homeName)] + home.rooms.filter { !home.roomDevices($0.id).isEmpty }.map { ($0.id, $0.name) }
     }
 
     var body: some View {
+        GeometryReader { g in
+            if g.size.width >= 700 { wide(g.size) } else { tall }
+        }
+        .background(Theme.blue.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .sensoryFeedback(.selection, trigger: router.place)
+    }
+
+    /// A wide screen (the iPhone Duo opened): the house and its rooms down the left on the blue, and the one you
+    /// picked on a white page to the right, its lights in a grid.
+    private func wide(_ size: CGSize) -> some View {
+        let place = places.contains { $0.id == router.place } ? router.place : "house"
+        let on = place == "house" ? !home.litLights.isEmpty : home.roomOnCount(place) > 0
+        return HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    ConnDot(onBlue: true)
+                    Text(greeting).font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.8))
+                }
+                .padding(.horizontal, 16)
+                ScrollView {
+                    VStack(spacing: 4) {
+                        ForEach(places, id: \.id) { p in
+                            let sel = p.id == place
+                            let lit = p.id == "house" ? !home.litLights.isEmpty : home.roomOnCount(p.id) > 0
+                            Button { withAnimation(.snappy) { router.place = p.id } } label: {
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(p.name).font(.system(size: 24, weight: .bold)).foregroundStyle(.white.opacity(sel ? 1 : 0.6)).lineLimit(1).minimumScaleFactor(0.7)
+                                        Text(p.id == "house" ? home.houseSummary : home.roomSummary(p.id)).font(.footnote.weight(.medium))
+                                            .foregroundStyle(.white.opacity(sel ? 0.85 : 0.5)).contentTransition(.numericText())
+                                    }
+                                    Spacer(minLength: 4)
+                                    Circle().fill(.white).frame(width: 8, height: 8).opacity(lit ? (sel ? 1 : 0.6) : 0)
+                                }
+                                .padding(.horizontal, 16).padding(.vertical, 12)
+                                .background(.white.opacity(sel ? 0.16 : 0), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(Pressable())
+                            .accessibilityAddTraits(sel ? .isSelected : [])
+                        }
+                    }
+                    .padding(.bottom, 20)
+                }
+                .scrollIndicators(.hidden)
+            }
+            .padding(.top, 16).padding(.leading, 12).padding(.trailing, 8)
+            // partly open like a book, the rooms take the left page and the room the right, nothing across the fold
+            .frame(width: posture.verticalFold.map { max(240, $0.midX - 5) } ?? min(320, size.width * 0.34))
+
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    Text(places.first { $0.id == place }?.name ?? "").font(.system(size: 30, weight: .bold)).foregroundStyle(Theme.text1).lineLimit(1).minimumScaleFactor(0.7)
+                    Spacer()
+                    PlaceMenu(place: place, onSheet: true)
+                    if place == "house" || !home.roomLights(place).isEmpty {
+                        PowerButton(on: on, size: 44) {
+                            if place == "house" { if on { home.allOff() } else { home.allOn() } } else { home.toggleRoom(place) }
+                        }
+                    }
+                }
+                .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 8)
+                ScrollView {
+                    Group {
+                        if !home.ready { ProgressView().tint(Theme.text3).frame(maxWidth: .infinity).padding(.top, 80) }
+                        else if place == "house" { HousePane(showRooms: false) }
+                        else { RoomPane(roomId: place) }
+                    }
+                    .padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 32)
+                    .id(place)
+                    .transition(.opacity.combined(with: .offset(x: 12)))
+                }
+                .scrollIndicators(.hidden)
+                .animation(.snappy(duration: 0.3), value: place)
+            }
+            .background(Theme.bg, in: RoundedRectangle(cornerRadius: Theme.sheetRadius, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.sheetRadius, style: .continuous))
+            .padding(.vertical, 10).padding(.trailing, 10)
+            .ignoresSafeArea(edges: .bottom)
+        }
+    }
+
+    private var tall: some View {
         @Bindable var router = router
         let place = places.contains { $0.id == router.place } ? router.place : "house"
         let on = place == "house" ? !home.litLights.isEmpty : home.roomOnCount(place) > 0
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 10) {
                     ConnDot(onBlue: true)
@@ -53,9 +138,6 @@ struct HomeView: View {
             .sheetBody()
             .animation(.snappy(duration: 0.3), value: place)
         }
-        .background(Theme.blue.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
-        .sensoryFeedback(.selection, trigger: router.place)
     }
 
     private var greeting: String {
@@ -103,6 +185,7 @@ struct PlaceMenu: View {
     @Environment(Router.self) private var router
     let place: String
     var toolbar = false
+    var onSheet = false
     @State private var naming = false
     @State private var renaming = false
     @State private var newName = ""
@@ -123,7 +206,10 @@ struct PlaceMenu: View {
             }
         } label: {
             if toolbar { Image(systemName: "ellipsis") }
-            else {
+            else if onSheet {
+                Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.text2)
+                    .frame(width: 44, height: 44).background(Theme.inset, in: Circle())
+            } else {
                 Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
                     .frame(width: 44, height: 44).background(.white.opacity(0.18), in: Circle())
             }
@@ -171,6 +257,7 @@ struct LevelCard: View {
 struct HousePane: View {
     @Environment(HomeStore.self) private var home
     @Environment(Router.self) private var router
+    var showRooms = true
     @State private var start: [String: Int] = [:]
     private let cols = [GridItem(.adaptive(minimum: 150), spacing: 12)]
 
@@ -184,6 +271,7 @@ struct HousePane: View {
                 GoodnightButton()
             }
             TimersStrip()
+            if !showRooms { ScenesRow() }
             let favs = home.favorites.compactMap { k -> Device? in k.hasPrefix("d:") ? home.dev(String(k.dropFirst(2))) : nil }.filter { $0.domain != "pico" }
             if !favs.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
@@ -192,7 +280,7 @@ struct HousePane: View {
                 }
             }
             let rooms = home.rooms.filter { !home.roomDevices($0.id).isEmpty }
-            if !rooms.isEmpty {
+            if showRooms && !rooms.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Rooms").sectionTitle()
                     ForEach(rooms) { r in RoomCard(room: r) { withAnimation(.snappy) { router.place = r.id } } }
@@ -388,5 +476,27 @@ struct LaptopDisplay: View {
         }
         }
         .background(Theme.blue)
+    }
+}
+
+/// The house's scenes in a row, where there is room for them
+struct ScenesRow: View {
+    @Environment(HomeStore.self) private var home
+    var body: some View {
+        let all = home.scenes
+        if !all.isEmpty || !home.lutronScenes.isEmpty {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Scenes").sectionTitle()
+                ScrollView(.horizontal) {
+                    HStack(spacing: 10) {
+                        ForEach(all) { p in SceneChip(name: p.name, showing: p.area.map { home.sceneShowing($0) == p.id } ?? false) { home.runScene(p) } }
+                        ForEach(home.lutronScenes) { s in SceneChip(name: s.name, lutron: true) { home.runLutronScene(s) } }
+                    }
+                    .padding(.vertical, 12)
+                }
+                .scrollIndicators(.hidden)
+                .padding(.horizontal, -24).contentMargins(.horizontal, 24, for: .scrollContent).padding(.vertical, -12)
+            }
+        }
     }
 }
