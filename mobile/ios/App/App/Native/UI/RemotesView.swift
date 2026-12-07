@@ -25,10 +25,9 @@ struct RemotesView: View {
                                     Text(setUpLine(r)).font(.caption).foregroundStyle(Theme.text3)
                                 }
                                 .padding(14)
-                                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                                 .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(pressed ? Theme.copper : .clear, lineWidth: 2))
                             }
-                            .buttonStyle(Pressable())
+                            .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 20, style: .continuous)))
                         }
                     }
                 }
@@ -67,13 +66,20 @@ struct PicoDrawing: View {
                     let raise = label == "Raise" || label == "Lower"
                     Button { onKey?(k) } label: {
                         ZStack {
-                            if round { Circle().fill(lit ? Theme.copper : (small ? Theme.text4 : Theme.inset)) }
-                            else { Capsule().fill(lit ? Theme.copper : (selected == k ? Theme.teal.opacity(0.5) : (small ? Theme.text4 : Theme.inset))) }
+                            let keyFill = lit ? AnyShapeStyle(Surface.copperKey) : selected == k ? AnyShapeStyle(LinearGradient(colors: [Color(hex: 0xBFE9E4), Color(hex: 0x8FD3CB)], startPoint: .top, endPoint: .bottom))
+                                : AnyShapeStyle(LinearGradient(colors: [Color(hex: 0xFFFFFF), Color(hex: 0xE2E4E0)], startPoint: .top, endPoint: .bottom))
+                            Group {
+                                if round { Circle().fill(keyFill).overlay(Circle().strokeBorder(Color.black.opacity(0.12))) }
+                                else { Capsule().fill(keyFill).overlay(Capsule().strokeBorder(Color.black.opacity(0.12))) }
+                            }
+                            .shadow(color: lit ? Theme.copper.opacity(0.8) : .black.opacity(0.25), radius: lit ? 8 : 1.5, y: lit ? 0 : 1.5)
                             if !small {
-                                if raise { Image(systemName: label == "Raise" ? "chevron.up" : "chevron.down").font(.footnote.weight(.bold)).foregroundStyle(Theme.text2) }
-                                else if !round { Text(label).font(.footnote.weight(.semibold)).foregroundStyle(Theme.text1) }
+                                if raise { Image(systemName: label == "Raise" ? "chevron.up" : "chevron.down").font(.footnote.weight(.bold)).foregroundStyle(Color(hex: 0x6B716F)) }
+                                else if !round { Text(label).font(.footnote.weight(.semibold)).foregroundStyle(Color(hex: 0x3D4341)) }
                             }
                         }
+                        .scaleEffect(lit ? 0.94 : 1)
+                        .animation(.spring(response: 0.2, dampingFraction: 0.6), value: lit)
                         .frame(width: round || raise ? (small ? 14 : 30) : nil, height: small ? (raise ? 8 : 12) : (raise ? 26 : 40))
                         .frame(maxWidth: round || raise ? nil : .infinity)
                     }
@@ -84,8 +90,12 @@ struct PicoDrawing: View {
             }
             .padding(small ? 10 : 18)
             .frame(width: small ? 56 : 130)
-            .background(Color(hex: 0xE9ECEA).opacity(0.1), in: RoundedRectangle(cornerRadius: small ? 18 : 36, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: small ? 18 : 36, style: .continuous).strokeBorder(Theme.line))
+            .background {
+                RoundedRectangle(cornerRadius: small ? 18 : 36, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(hex: 0xF4F5F2), Color(hex: 0xD6D9D5)], startPoint: .top, endPoint: .bottom))
+                    .overlay(RoundedRectangle(cornerRadius: small ? 18 : 36, style: .continuous).strokeBorder(LinearGradient(colors: [.white, .black.opacity(0.2)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.5), radius: small ? 6 : 14, y: small ? 4 : 10)
+            }
         }
     }
 }

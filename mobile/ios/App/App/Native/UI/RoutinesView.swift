@@ -159,9 +159,8 @@ struct DaysPicker: View {
                     Text(["S", "M", "T", "W", "T", "F", "S"][d]).font(.subheadline.weight(.semibold))
                         .foregroundStyle(on ? Theme.tileOnInk : Theme.text2)
                         .frame(maxWidth: .infinity, minHeight: 38)
-                        .background(on ? AnyShapeStyle(Theme.teal) : AnyShapeStyle(Theme.inset), in: Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KeyStyle(shape: Circle(), lit: on, litFill: AnyShapeStyle(LinearGradient(colors: [Color(hex: 0x5CCFC4), Theme.teal], startPoint: .top, endPoint: .bottom)), glow: Theme.teal, depth: 0.5))
                 .accessibilityLabel(Calendar.current.weekdaySymbols[d])
                 .accessibilityAddTraits(on ? .isSelected : [])
             }

@@ -59,9 +59,57 @@ extension Color {
     }
 }
 
+// ---------------------------------------------------------------- Materials
+/// Everything is lit from above, like a real panel on a wall: raised things catch light on their top edge and cast a
+/// shadow below; wells are pressed into the surface, dark along their top edge; anything lit glows onto what's around it.
+enum Surface {
+    static let panelTop = Color(hex: 0x1F2B2E)
+    static let panelBottom = Color(hex: 0x162023)
+    static let well = Color(hex: 0x0C1214)
+    static let keyTop = Color(hex: 0x26343A)
+    static let keyBottom = Color(hex: 0x1A2428)
+    static let litTop = Color(hex: 0xFFF3DF)
+    static let litBottom = Color(hex: 0xFFD7A0)
+    static let knobTop = Color(hex: 0xFBFAF6)
+    static let knobBottom = Color(hex: 0xCFD3CF)
+
+    static let panel = LinearGradient(colors: [panelTop, panelBottom], startPoint: .top, endPoint: .bottom)
+    static let key = LinearGradient(colors: [keyTop, keyBottom], startPoint: .top, endPoint: .bottom)
+    static let lit = LinearGradient(colors: [litTop, litBottom], startPoint: .top, endPoint: .bottom)
+    static let copperKey = LinearGradient(colors: [Theme.copperHi, Theme.copper, Theme.copperLo], startPoint: .top, endPoint: .bottom)
+    /// The bright top edge and dark bottom edge of anything raised
+    static let bevel = LinearGradient(stops: [.init(color: .white.opacity(0.16), location: 0), .init(color: .white.opacity(0.03), location: 0.35),
+                                              .init(color: .black.opacity(0.0), location: 0.7), .init(color: .black.opacity(0.4), location: 1)],
+                                      startPoint: .top, endPoint: .bottom)
+    static let litBevel = LinearGradient(colors: [.white.opacity(0.9), .white.opacity(0.1), Theme.copperLo.opacity(0.5)], startPoint: .top, endPoint: .bottom)
+    /// The edge of a well: dark where the lip shades it, catching light at the bottom
+    static let wellEdge = LinearGradient(colors: [.black.opacity(0.55), .black.opacity(0.1), .white.opacity(0.08)], startPoint: .top, endPoint: .bottom)
+}
+
 extension View {
-    func card(_ radius: CGFloat = Theme.cardRadius, fill: Color = Theme.surface) -> some View {
-        background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+    /// A raised panel, lit from above. `pressed` sinks it toward the wall; `glow` is light it gives off.
+    func raised<S: InsettableShape>(_ shape: S, fill: AnyShapeStyle = AnyShapeStyle(Surface.panel), bevel: AnyShapeStyle = AnyShapeStyle(Surface.bevel),
+                                    pressed: Bool = false, depth: CGFloat = 1, glow: Color? = nil) -> some View {
+        background {
+            ZStack {
+                shape.fill(fill)
+                shape.strokeBorder(bevel, lineWidth: 1)
+            }
+            .shadow(color: (glow ?? .black).opacity(glow == nil ? (pressed ? 0.25 : 0.5) : 0.45), radius: pressed ? 2 * depth : 14 * depth, y: glow == nil ? (pressed ? 1 : 8 * depth) : 2)
+            .shadow(color: .black.opacity(pressed ? 0.2 : 0.35), radius: 1, y: pressed ? 0.5 : 1.5)
+        }
+    }
+    /// A well pressed into the surface
+    func well<S: InsettableShape>(_ shape: S, fill: Color = Surface.well) -> some View {
+        background {
+            ZStack {
+                shape.fill(fill.shadow(.inner(color: .black.opacity(0.75), radius: 5, y: 3)))
+                shape.strokeBorder(Surface.wellEdge, lineWidth: 1)
+            }
+        }
+    }
+    func card(_ radius: CGFloat = Theme.cardRadius, fill: Color? = nil) -> some View {
+        raised(RoundedRectangle(cornerRadius: radius, style: .continuous), fill: fill.map { AnyShapeStyle($0) } ?? AnyShapeStyle(Surface.panel))
     }
     func sectionTitle() -> some View {
         font(.footnote.weight(.semibold)).textCase(.uppercase).tracking(0.8).foregroundStyle(Theme.text3)

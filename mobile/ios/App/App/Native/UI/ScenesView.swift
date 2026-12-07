@@ -84,8 +84,7 @@ struct SceneTile: View {
                 Text(showing ? "Showing now" : sub).font(.caption).foregroundStyle(showing ? Theme.tileOnMeta : Theme.text3)
             }
             .padding(14).frame(maxWidth: .infinity, minHeight: 112, alignment: .leading)
-            .background(showing ? AnyShapeStyle(Theme.tileOn) : AnyShapeStyle(Theme.surface), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
-        .buttonStyle(Pressable())
+        .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 20, style: .continuous), lit: showing))
     }
 }

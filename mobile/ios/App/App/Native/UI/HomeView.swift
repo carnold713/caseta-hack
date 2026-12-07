@@ -97,9 +97,12 @@ struct GoodnightButton: View {
     var body: some View {
         HStack(spacing: 14) {
             ZStack {
-                Circle().stroke(Theme.inset, lineWidth: 3)
+                Circle().fill(Surface.well).well(Circle())
                 Circle().trim(from: 0, to: progress).stroke(Theme.copper, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90))
-                Image(systemName: "moon.fill").foregroundStyle(holding ? Theme.copper : Theme.text2)
+                Image(systemName: "moon.fill").foregroundStyle(holding ? Theme.copperHi : Theme.text2)
+                    .shadow(color: holding ? Theme.copper.opacity(0.8) : .clear, radius: 6)
+                    .scaleEffect(holding ? 1.15 : 1)
+                    .animation(.spring(response: 0.3, dampingFraction: 0.6), value: holding)
             }
             .frame(width: 44, height: 44)
             VStack(alignment: .leading, spacing: 1) {
@@ -109,6 +112,8 @@ struct GoodnightButton: View {
             Spacer()
         }
         .contentShape(Rectangle())
+        .scaleEffect(holding ? 0.98 : 1)
+        .animation(.spring(response: 0.25, dampingFraction: 0.7), value: holding)
         .onLongPressGesture(minimumDuration: 0.9, maximumDistance: 30) {
             home.goodnight()
             withAnimation { progress = 0; holding = false }
@@ -133,16 +138,16 @@ struct TimersStrip: View {
                 Text("Sleep timers").sectionTitle()
                 ForEach(ts, id: \.key) { t in
                     HStack(spacing: 12) {
-                        Image(systemName: "moon.zzz.fill").foregroundStyle(Theme.copper)
-                            .frame(width: 36, height: 36).background(Theme.inset, in: Circle())
+                        Image(systemName: "moon.zzz.fill").foregroundStyle(Theme.copper).shadow(color: Theme.copper.opacity(0.6), radius: 5)
+                            .frame(width: 36, height: 36).well(Circle(), fill: Theme.inset)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(t.name.prefix(1).uppercased() + t.name.dropFirst()).foregroundStyle(Theme.text1)
                             Text("Off at \(t.ends.formatted(date: .omitted, time: .shortened))").font(.footnote).foregroundStyle(Theme.text3)
                         }
                         Spacer()
                         Text(timerInterval: Date()...max(Date(), t.ends), countsDown: true).monospacedDigit().foregroundStyle(Theme.copperHi)
-                        Button { home.cancelTimer(t.key) } label: { Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(Theme.text2).frame(width: 32, height: 32).background(Theme.inset, in: Circle()) }
-                            .buttonStyle(.plain).accessibilityLabel("Cancel timer")
+                        Button { home.cancelTimer(t.key) } label: { Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(Theme.text2).frame(width: 32, height: 32) }
+                            .buttonStyle(KeyStyle(shape: Circle(), depth: 0.5)).accessibilityLabel("Cancel timer")
                     }
                     .padding(12).card(18)
                 }
@@ -285,12 +290,14 @@ struct LaptopDisplay: View {
                                     GeometryReader { g in
                                         VStack { Spacer(minLength: 0)
                                             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                .fill(on ? AnyShapeStyle(LinearGradient(colors: [Theme.copperHi, Theme.copper], startPoint: .top, endPoint: .bottom)) : AnyShapeStyle(Theme.inset))
+                                                .fill(on ? AnyShapeStyle(LinearGradient(colors: [Theme.copperHi, Theme.copper], startPoint: .top, endPoint: .bottom)) : AnyShapeStyle(Color.clear))
                                                 .frame(height: max(10, g.size.height * CGFloat(on ? lv : 0) / 100))
+                                                .shadow(color: Theme.copper.opacity(on ? 0.2 + Double(lv) / 250 : 0), radius: 10)
+                                                .padding(4)
                                         }
                                     }
                                     .frame(width: 34)
-                                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .well(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                     Text(r.name).font(.caption2).foregroundStyle(Theme.text3).lineLimit(1).frame(width: 52)
                                 }
                             }

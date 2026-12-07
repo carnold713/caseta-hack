@@ -102,9 +102,11 @@ struct LampControls: View {
                         Text(on ? "Brightness" : "Off").foregroundStyle(Theme.text3)
                         HStack(spacing: 8) {
                             ForEach([10, 50, 100], id: \.self) { v in
-                                Button("\(v)%") { Haptics.play("selection"); home.setLevel(device.id, v) }
-                                    .font(.footnote.weight(.semibold)).foregroundStyle(Theme.text1)
-                                    .frame(width: 52, height: 36).background(Theme.surface, in: Capsule())
+                                Button { Haptics.play("selection"); home.setLevel(device.id, v) } label: {
+                                    Text("\(v)%").font(.footnote.weight(.semibold)).foregroundStyle(home.level(device.id) == v && on ? Theme.tileOnInk : Theme.text1)
+                                        .frame(width: 52, height: 36)
+                                }
+                                    .buttonStyle(KeyStyle(shape: Capsule(), lit: home.level(device.id) == v && on, depth: 0.5))
                             }
                         }
                         .padding(.top, 8)
@@ -120,7 +122,15 @@ struct LampControls: View {
                     HStack(spacing: 8) {
                         ForEach([("Candle", 2200), ("Warm", 2700), ("Soft", 3500), ("Day", 5000), ("Cool", 6500)], id: \.1) { name, k in
                             Button { kelvin = Double(k); home.setColor(device.id, kelvin: k); Haptics.play("selection") } label: {
-                                VStack(spacing: 4) { Circle().fill(Color(kelvin: k)).frame(width: 28, height: 28); Text(name).font(.caption2).foregroundStyle(Theme.text3) }
+                                VStack(spacing: 4) {
+                                    Circle().fill(Color(kelvin: k)).frame(width: 28, height: 28)
+                                        .overlay(Circle().fill(LinearGradient(colors: [.white.opacity(0.6), .clear], startPoint: .top, endPoint: .center)).padding(3))
+                                        .overlay(Circle().strokeBorder(.white, lineWidth: abs(Int(kelvin) - k) < 100 ? 2.5 : 0))
+                                        .shadow(color: Color(kelvin: k).opacity(0.5), radius: abs(Int(kelvin) - k) < 100 ? 8 : 2)
+                                        .scaleEffect(abs(Int(kelvin) - k) < 100 ? 1.12 : 1)
+                                        .animation(.spring(response: 0.3, dampingFraction: 0.6), value: kelvin)
+                                    Text(name).font(.caption2).foregroundStyle(Theme.text3)
+                                }
                             }.buttonStyle(.plain).frame(maxWidth: .infinity)
                         }
                     }
@@ -139,8 +149,13 @@ struct LampControls: View {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 10) {
                         ForEach(["#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#00c7be", "#30b0c7", "#007aff", "#5856d6", "#af52de", "#ff2d55", "#ff6b9a", "#ffd6a5"], id: \.self) { h in
                             Button { home.setColor(device.id, hex: h); Haptics.play("selection") } label: {
+                                // little glass lenses, lit in their colour
                                 Circle().fill(Color(hexString: h)!).frame(height: 36)
+                                    .overlay(Circle().fill(LinearGradient(colors: [.white.opacity(0.55), .clear], startPoint: .top, endPoint: .center)).padding(4))
                                     .overlay(Circle().strokeBorder(.white, lineWidth: st?.hex == h ? 3 : 0))
+                                    .shadow(color: Color(hexString: h)!.opacity(st?.hex == h ? 0.8 : 0.3), radius: st?.hex == h ? 10 : 3)
+                                    .scaleEffect(st?.hex == h ? 1.08 : 1)
+                                    .animation(.spring(response: 0.3, dampingFraction: 0.6), value: st?.hex)
                             }.buttonStyle(.plain)
                         }
                     }
@@ -166,9 +181,8 @@ struct FanControls: View {
                         if cur == s { Image(systemName: "checkmark").foregroundStyle(Theme.tileOnInk) }
                     }
                     .padding(.horizontal, 18).frame(height: 54)
-                    .background(cur == s ? AnyShapeStyle(Theme.tileOn) : AnyShapeStyle(Theme.surface), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
-                .buttonStyle(Pressable())
+                .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), lit: cur == s, depth: 0.7))
             }
         }
     }
@@ -211,9 +225,11 @@ struct SleepTimerCard: View {
             } else {
                 HStack(spacing: 8) {
                     ForEach([15, 30, 60, 90], id: \.self) { m in
-                        Button(m < 60 ? "\(m) min" : "\(m / 60 == 1 && m == 60 ? "1 hr" : "\(m) min")") { home.startTimer("d:\(device.id)", minutes: m) }
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(home.isOn(device.id) ? Theme.text1 : Theme.text4)
-                            .frame(maxWidth: .infinity, minHeight: 44).background(Theme.inset, in: Capsule())
+                        Button { home.startTimer("d:\(device.id)", minutes: m) } label: {
+                            Text(m == 60 ? "1 hr" : "\(m) min").font(.subheadline.weight(.semibold)).foregroundStyle(home.isOn(device.id) ? Theme.text1 : Theme.text4)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                            .buttonStyle(KeyStyle(shape: Capsule(), depth: 0.5))
                             .disabled(!home.isOn(device.id))
                     }
                 }
