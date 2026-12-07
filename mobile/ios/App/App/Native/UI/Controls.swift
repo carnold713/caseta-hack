@@ -308,6 +308,7 @@ struct KeyStyle<S: InsettableShape>: ButtonStyle {
 
 /// A round power button: blue when on
 struct PowerButton: View {
+    @Environment(\.stage) private var stage
     var on: Bool
     var size: CGFloat = 44
     var action: () -> Void
@@ -315,24 +316,25 @@ struct PowerButton: View {
         Button(action: action) {
             Image(systemName: "power")
                 .font(.system(size: size * 0.38, weight: .bold))
-                .foregroundStyle(on ? Color.white : Theme.text3)
+                .foregroundStyle(on ? stage.ink : Theme.text3)
                 .frame(width: size, height: size)
         }
-        .buttonStyle(KeyStyle(shape: Circle(), lit: on, flat: true))
+        .buttonStyle(KeyStyle(shape: Circle(), lit: on, litFill: AnyShapeStyle(stage.color), glow: stage.color, flat: true))
         .accessibilityLabel(on ? "Turn off" : "Turn on")
     }
 }
 
 /// The power button in a blue header: white when on, a faint ring when off
 struct HeaderPower: View {
+    @Environment(\.stage) private var stage
     var on: Bool
     var action: () -> Void
     var body: some View {
         Button(action: action) {
             Image(systemName: "power").font(.system(size: 17, weight: .bold))
-                .foregroundStyle(on ? Theme.blue : .white)
+                .foregroundStyle(on ? stage.color : stage.ink)
                 .frame(width: 44, height: 44)
-                .background(on ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color.white.opacity(0.18)), in: Circle())
+                .background(on ? AnyShapeStyle(stage.ink) : AnyShapeStyle(stage.ink.opacity(0.18)), in: Circle())
         }
         .buttonStyle(Pressable())
         .animation(.spring(response: 0.3, dampingFraction: 0.7), value: on)
@@ -380,7 +382,7 @@ struct DeviceTile: View {
                 HStack(spacing: 5) {
                     Text(sub).font(.caption).foregroundStyle(on ? ink.opacity(0.7) : Theme.text3)
                         .contentTransition(.numericText())
-                    if home.timerOn(device: device.id) != nil { Image(systemName: "timer").font(.caption2).foregroundStyle(on ? ink.opacity(0.7) : Theme.blue) }
+                    if home.timerOn(device: device.id) != nil { Image(systemName: "timer").font(.caption2).foregroundStyle(on ? ink.opacity(0.7) : Color.accentColor) }
                 }
             }
             .padding(14)
@@ -424,7 +426,7 @@ struct RoomCard: View {
                 .background(on ? tint : Theme.inset, in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     Text(room.name).font(.body.weight(.bold)).foregroundStyle(Theme.text1).lineLimit(1)
-                    Text(home.roomSummary(room.id)).font(.footnote).foregroundStyle(on ? Theme.blue : Theme.text3)
+                    Text(home.roomSummary(room.id)).font(.footnote).foregroundStyle(on ? Color.accentColor : Theme.text3)
                         .contentTransition(.numericText())
                 }
                 Spacer(minLength: 8)
@@ -451,7 +453,7 @@ struct SceneChip: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: lutron ? "sparkles" : "wand.and.stars").font(.footnote.weight(.semibold))
-                    .foregroundStyle(showing ? Color.white : Theme.blue)
+                    .foregroundStyle(showing ? Color.white : Color.accentColor)
                 Text(name).font(.subheadline.weight(.semibold)).lineLimit(1)
                     .foregroundStyle(showing ? Color.white : Theme.text1)
             }
@@ -559,8 +561,8 @@ struct Row<Trailing: View>: View {
     var body: some View {
         HStack(spacing: 14) {
             if let symbol {
-                Image(systemName: symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.blue)
-                    .frame(width: 40, height: 40).background(Theme.blueSoft, in: Circle())
+                Image(systemName: symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.accentColor)
+                    .frame(width: 40, height: 40).background(Color.accentColor.opacity(0.12), in: Circle())
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.body.weight(.semibold)).foregroundStyle(Theme.text1)

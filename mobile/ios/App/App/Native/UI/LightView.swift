@@ -73,6 +73,7 @@ struct BigValue: View {
 
 struct LampControls: View {
     @Environment(HomeStore.self) private var home
+    @Environment(\.stage) private var stage
     let device: Device
     var wide = false
     @State private var sheet: Extra?
@@ -84,7 +85,7 @@ struct LampControls: View {
         let level = home.level(device.id)
         // on a wide page the dial stands on the left, the whites and the pills to its right
         let layout = wide ? AnyLayout(HStackLayout(alignment: .center, spacing: 56)) : AnyLayout(VStackLayout(spacing: 28))
-        let dial = LevelDial(value: level, on: on, tint: home.tint(device.id), caption: home.roomName(home.roomId(of: device)),
+        let dial = LevelDial(value: level, on: on, tint: home.tint(device.id).staged, caption: home.roomName(home.roomId(of: device)),
                              onChange: { home.setLevel(device.id, $0) }, onPower: { home.toggleLight(device.id) })
             .frame(maxWidth: 320)
         layout {
@@ -102,6 +103,23 @@ struct LampControls: View {
                 .padding(.vertical, 40)
             }
             if device.ct {
+                // the lamp's white follows the sun by itself: cool at midday, warm in the evening
+                let following = home.isFollowing(device.id)
+                Button { home.setFollow([device.id], !following); Haptics.play("success") } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: following ? "sun.max.fill" : "sun.max").font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(following ? stage.accent : Theme.text3)
+                            .frame(width: 40, height: 40).background(following ? stage.soft : Theme.inset, in: Circle())
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Follow the day").font(.body.weight(.semibold)).foregroundStyle(Theme.text1)
+                            Text(following ? "Its white follows the sun" : "Cool at midday, warm in the evening").font(.footnote).foregroundStyle(Theme.text3)
+                        }
+                        Spacer(minLength: 8)
+                        TileSwitch(on: following, ink: stage.accent) { home.setFollow([device.id], !following); Haptics.play("success") }.frame(height: 28)
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                }
+                .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 24, style: .continuous)))
                 WhitePresets(kelvin: on ? home.states[device.id]?.kelvin : nil) { home.setColor(device.id, kelvin: $0) }
             }
             HStack(spacing: 10) {
@@ -124,7 +142,7 @@ struct LampControls: View {
             .padding(24).padding(.top, 8)
             .presentationDetents([.height(which == .color ? 320 : 260)])
             .presentationDragIndicator(.visible)
-            .presentationBackground(Theme.bg)
+            .presentationBackground(stage.sheet)
             .presentationCornerRadius(Theme.sheetRadius)
         }
     }
@@ -158,14 +176,13 @@ struct WhiteControls: View {
     var body: some View {
         HStack { Text("White").sectionTitle(); Spacer(); Text("\(Int(kelvin))K").font(.subheadline).foregroundStyle(Theme.text3).monospacedDigit() }
         Slider(value: $kelvin, in: 2200...6500, step: 100) { editing in if !editing { home.setColor(device.id, kelvin: Int(kelvin)) } }
-            .tint(Theme.blue)
         HStack(spacing: 8) {
             ForEach([("Candle", 2200), ("Warm", 2700), ("Soft", 3500), ("Day", 5000), ("Cool", 6500)], id: \.1) { name, k in
                 let sel = abs(Int(kelvin) - k) < 100
                 Button { kelvin = Double(k); home.setColor(device.id, kelvin: k); Haptics.play("selection") } label: {
                     VStack(spacing: 6) {
                         Circle().fill(Color(kelvin: k)).frame(width: 40, height: 40)
-                            .overlay(Circle().strokeBorder(sel ? Theme.blue : Theme.line, lineWidth: sel ? 3 : 1))
+                            .overlay(Circle().strokeBorder(sel ? Color.accentColor : Theme.line, lineWidth: sel ? 3 : 1))
                             .scaleEffect(sel ? 1.1 : 1).animation(.spring(response: 0.3, dampingFraction: 0.6), value: sel)
                         Text(name).font(.caption.weight(sel ? .bold : .regular)).foregroundStyle(sel ? Theme.text1 : Theme.text3)
                     }
@@ -210,7 +227,7 @@ struct SleepTimerControls: View {
             Text("Turn off in").sectionTitle()
             Spacer()
             if let ends = home.timerOn(device: device.id), ends > Date() {
-                Text(timerInterval: Date()...ends, countsDown: true).monospacedDigit().font(.body.weight(.semibold)).foregroundStyle(Theme.blue)
+                Text(timerInterval: Date()...ends, countsDown: true).monospacedDigit().font(.body.weight(.semibold)).foregroundStyle(Color.accentColor)
             }
         }
         if let ends = home.timerOn(device: device.id), ends > Date() {

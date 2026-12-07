@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Every scene, by room: tap to set it, hold for more.
 struct ScenesView: View {
+    @Environment(\.stage) private var stage
     @Environment(HomeStore.self) private var home
     @Environment(Router.self) private var router
     @State private var naming = false
@@ -64,7 +65,7 @@ struct ScenesView: View {
           .scrollIndicators(.hidden)
           .sheetBody()
         }
-        .background(Theme.blue.ignoresSafeArea())
+        .background(stage.color.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .alert("New scene", isPresented: $naming) {
             TextField("Name", text: $newName)
@@ -216,10 +217,21 @@ private struct SceneLightRow: View {
                     dragging = editing
                     if !editing { home.setSceneLevel(sceneId, device: deviceId, level: Int(level)) }
                 }
-                .tint(Theme.blue)
+                if d?.ct == true {
+                    Toggle(isOn: Binding(get: { value["follow"].bool == true }, set: { on in
+                        home.updateScene(sceneId) { p in
+                            var lv = p["levels"]
+                            lv[deviceId] = on ? .object(["level": .number(level), "follow": .bool(true)]) : .number(level)
+                            p["levels"] = lv
+                        }
+                        Haptics.play("selection")
+                    })) {
+                        Label("Follow the day", systemImage: "sun.max").font(.subheadline)
+                    }
+                }
             } else if d?.domain == "switch" {
                 Toggle("On in this scene", isOn: Binding(get: { level > 0 }, set: { v in level = v ? 100 : 0; home.setSceneLevel(sceneId, device: deviceId, level: v ? 100 : 0) }))
-                    .font(.subheadline).tint(Theme.blue)
+                    .font(.subheadline)
             }
         }
         .padding(.vertical, 4)

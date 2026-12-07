@@ -48,8 +48,12 @@ final class CasetaHostingController: UIHostingController<AnyView> {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        Self.current = self
         setNeedsUpdateOfSupportedInterfaceOrientations()
     }
 
-    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+    /// The page behind the status bar is pale (a lit lamp's color), so the clock and battery go dark
+    static var paleStage = false { didSet { if oldValue != paleStage { current?.setNeedsStatusBarAppearanceUpdate() } } }
+    static weak var current: CasetaHostingController?
+    override var preferredStatusBarStyle: UIStatusBarStyle { Self.paleStage ? .darkContent : .lightContent }
 }

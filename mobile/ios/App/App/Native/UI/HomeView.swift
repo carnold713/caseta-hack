@@ -4,6 +4,7 @@ import SwiftUI
 /// next one) to move. Under it is only what you'd reach for there: the brightness, the scenes, and the lights.
 /// Naming, pinning, timers and saving a scene are a level down, in the ⋯ menu.
 struct HomeView: View {
+    @Environment(\.stage) private var stage
     @Environment(HomeStore.self) private var home
     @Environment(Router.self) private var router
     @Environment(Posture.self) private var posture
@@ -16,7 +17,7 @@ struct HomeView: View {
         GeometryReader { g in
             if g.size.width >= 700 { wide(g.size) } else { tall }
         }
-        .background(Theme.blue.ignoresSafeArea())
+        .background(stage.color.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .sensoryFeedback(.selection, trigger: router.place)
     }
@@ -36,15 +37,15 @@ struct HomeView: View {
                             Button { withAnimation(.snappy) { router.place = p.id } } label: {
                                 HStack(spacing: 12) {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(p.name).font(.system(size: 24, weight: .bold)).foregroundStyle(.white.opacity(sel ? 1 : 0.6)).lineLimit(1).minimumScaleFactor(0.7)
+                                        Text(p.name).font(.system(size: 24, weight: .bold)).foregroundStyle(stage.ink.opacity(sel ? 1 : 0.6)).lineLimit(1).minimumScaleFactor(0.7)
                                         Text(p.id == "house" ? home.houseSummary : home.roomSummary(p.id)).font(.footnote.weight(.medium))
-                                            .foregroundStyle(.white.opacity(sel ? 0.85 : 0.5)).contentTransition(.numericText())
+                                            .foregroundStyle(stage.ink.opacity(sel ? 0.85 : 0.5)).contentTransition(.numericText())
                                     }
                                     Spacer(minLength: 4)
-                                    Circle().fill(.white).frame(width: 8, height: 8).opacity(lit ? (sel ? 1 : 0.6) : 0)
+                                    Circle().fill(stage.ink).frame(width: 8, height: 8).opacity(lit ? (sel ? 1 : 0.6) : 0)
                                 }
                                 .padding(.horizontal, 16).padding(.vertical, 12)
-                                .background(.white.opacity(sel ? 0.16 : 0), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                                .background(stage.ink.opacity(sel ? 0.16 : 0), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(Pressable())
@@ -84,7 +85,7 @@ struct HomeView: View {
                 .scrollIndicators(.hidden)
                 .animation(.snappy(duration: 0.3), value: place)
             }
-            .background(Theme.bg, in: RoundedRectangle(cornerRadius: Theme.sheetRadius, style: .continuous))
+            .background(stage.sheet, in: RoundedRectangle(cornerRadius: Theme.sheetRadius, style: .continuous))
             .clipShape(RoundedRectangle(cornerRadius: Theme.sheetRadius, style: .continuous))
             .padding(.vertical, 10).padding(.trailing, 10)
             .ignoresSafeArea(edges: .bottom)
@@ -132,6 +133,7 @@ struct HomeView: View {
 
 /// Where you are, in large type on the blue. Tap the name and the other places drop down beneath it to pick from.
 struct PlacePicker<Trailing: View>: View {
+    @Environment(\.stage) private var stage
     @Environment(HomeStore.self) private var home
     let places: [(id: String, name: String)]
     @Binding var place: String
@@ -149,9 +151,9 @@ struct PlacePicker<Trailing: View>: View {
                 withAnimation(.snappy(duration: 0.3)) { open.toggle() }
             } label: {
                 HStack(spacing: 10) {
-                    Text(current?.name ?? "").font(.system(size: 34, weight: .bold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
-                    Image(systemName: "chevron.down").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
-                        .frame(width: 30, height: 30).background(.white.opacity(0.18), in: Circle())
+                    Text(current?.name ?? "").font(.system(size: 34, weight: .bold)).foregroundStyle(stage.ink).lineLimit(1).minimumScaleFactor(0.7)
+                    Image(systemName: "chevron.down").font(.system(size: 15, weight: .bold)).foregroundStyle(stage.ink)
+                        .frame(width: 30, height: 30).background(stage.ink.opacity(0.18), in: Circle())
                         .rotationEffect(.degrees(open ? 180 : 0))
                 }
                 .contentShape(Rectangle())
@@ -172,10 +174,10 @@ struct PlacePicker<Trailing: View>: View {
                                 withAnimation(.snappy(duration: 0.3)) { place = p.id; open = false }
                             } label: {
                                 HStack(spacing: 10) {
-                                    Text(p.name).font(.system(size: 24, weight: .bold)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
-                                    Circle().fill(.white).frame(width: 7, height: 7).opacity(lit ? 0.7 : 0)
+                                    Text(p.name).font(.system(size: 24, weight: .bold)).foregroundStyle(stage.ink.opacity(0.7)).lineLimit(1)
+                                    Circle().fill(stage.ink).frame(width: 7, height: 7).opacity(lit ? 0.7 : 0)
                                     Spacer(minLength: 8)
-                                    Text(p.id == "house" ? home.houseSummary : home.roomSummary(p.id)).font(.footnote.weight(.medium)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                                    Text(p.id == "house" ? home.houseSummary : home.roomSummary(p.id)).font(.footnote.weight(.medium)).foregroundStyle(stage.ink.opacity(0.55)).lineLimit(1)
                                 }
                                 .padding(.vertical, 9)
                                 .contentShape(Rectangle())
@@ -197,6 +199,7 @@ struct PlacePicker<Trailing: View>: View {
 
 /// The ⋯ on the blue: what you do now and then, kept off the page
 struct PlaceMenu: View {
+    @Environment(\.stage) private var stage
     @Environment(HomeStore.self) private var home
     @Environment(Router.self) private var router
     let place: String
@@ -216,6 +219,11 @@ struct PlaceMenu: View {
                 Menu("Turn off in…", systemImage: "moon.zzz") {
                     ForEach([15, 30, 60], id: \.self) { m in Button(m == 60 ? "1 hour" : "\(m) minutes") { home.startTimer("a:\(place)", minutes: m) } }
                 }
+                let ct = home.roomLights(place).filter(\.ct).map(\.id)
+                if !ct.isEmpty {
+                    let all = ct.allSatisfy { home.isFollowing($0) }
+                    Button(all ? "Stop following the day" : "Follow the day", systemImage: all ? "sun.max.fill" : "sun.max") { home.setFollow(ct, !all); Haptics.play("success") }
+                }
                 if home.appRooms.contains(where: { $0["id"].string == place }) {
                     Button("Rename", systemImage: "pencil") { newName = home.roomName(place); renaming = true }
                 }
@@ -226,8 +234,8 @@ struct PlaceMenu: View {
                 Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.text2)
                     .frame(width: 44, height: 44).background(Theme.inset, in: Circle())
             } else {
-                Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
-                    .frame(width: 44, height: 44).background(.white.opacity(0.18), in: Circle())
+                Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundStyle(stage.ink)
+                    .frame(width: 44, height: 44).background(stage.ink.opacity(0.18), in: Circle())
             }
         }
         .accessibilityLabel("More")
@@ -328,7 +336,7 @@ struct RoomPane: View {
                 LevelCard(level: home.roomLevel(roomId), on: onCount > 0,
                           caption: onCount == 0 ? "Lights off" : onCount == lights.count ? (lights.count == 1 ? "Light on" : "All \(lights.count) lights on") : "\(onCount) of \(lights.count) lights on",
                           dimmable: lights.contains(where: \.isDimmer),
-                          tint: home.tint(of: lights.map(\.id)),
+                          tint: home.tint(of: lights.map(\.id)).staged,
                           kelvin: lights.first { $0.ct && home.isOn($0.id) }.flatMap { home.states[$0.id]?.kelvin },
                           onWhite: lights.contains(where: \.ct) ? { k in
                               let lit = lights.filter { $0.ct && home.isOn($0.id) }
@@ -377,9 +385,9 @@ struct GoodnightButton: View {
     var body: some View {
         HStack(spacing: 14) {
             ZStack {
-                Circle().fill(Theme.blueSoft)
-                Circle().trim(from: 0, to: progress).stroke(Theme.blue, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90)).padding(1.5)
-                Image(systemName: "moon.fill").foregroundStyle(Theme.blue)
+                Circle().fill(Color.accentColor.opacity(0.12))
+                Circle().trim(from: 0, to: progress).stroke(Color.accentColor, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90)).padding(1.5)
+                Image(systemName: "moon.fill").foregroundStyle(Color.accentColor)
                     .scaleEffect(holding ? 1.15 : 1).animation(.spring(response: 0.3, dampingFraction: 0.6), value: holding)
             }
             .frame(width: 44, height: 44)
@@ -418,14 +426,14 @@ struct TimersStrip: View {
             VStack(spacing: 10) {
                 ForEach(ts, id: \.key) { t in
                     HStack(spacing: 12) {
-                        Image(systemName: "moon.zzz.fill").foregroundStyle(Theme.blue)
-                            .frame(width: 40, height: 40).background(Theme.blueSoft, in: Circle())
+                        Image(systemName: "moon.zzz.fill").foregroundStyle(Color.accentColor)
+                            .frame(width: 40, height: 40).background(Color.accentColor.opacity(0.12), in: Circle())
                         VStack(alignment: .leading, spacing: 1) {
                             Text(t.name.prefix(1).uppercased() + t.name.dropFirst()).font(.body.weight(.semibold)).foregroundStyle(Theme.text1)
                             Text("Off at \(t.ends.formatted(date: .omitted, time: .shortened))").font(.footnote).foregroundStyle(Theme.text3)
                         }
                         Spacer()
-                        Text(timerInterval: Date()...max(Date(), t.ends), countsDown: true).monospacedDigit().font(.body.weight(.semibold)).foregroundStyle(Theme.blue)
+                        Text(timerInterval: Date()...max(Date(), t.ends), countsDown: true).monospacedDigit().font(.body.weight(.semibold)).foregroundStyle(Color.accentColor)
                         Button { home.cancelTimer(t.key) } label: { Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(Theme.text2).frame(width: 32, height: 32) }
                             .buttonStyle(KeyStyle(shape: Circle(), flat: true)).accessibilityLabel("Cancel timer")
                     }
@@ -455,6 +463,7 @@ struct UpNext: View {
 /// A display of the house, read from across the room: the top half of a half-open iPhone Duo, and the second page of
 /// an open one before anything is opened.
 struct LaptopDisplay: View {
+    @Environment(\.stage) private var stage
     @Environment(HomeStore.self) private var home
     @Environment(Router.self) private var router
 
@@ -466,12 +475,12 @@ struct LaptopDisplay: View {
             layout {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(ctx.date.formatted(date: .omitted, time: .shortened))
-                        .font(.system(size: 64, weight: .bold)).foregroundStyle(.white)
+                        .font(.system(size: 64, weight: .bold)).foregroundStyle(stage.ink)
                         .minimumScaleFactor(0.5).lineLimit(1)
-                    Text(home.homeName + " · " + home.houseSummary).font(.title3.weight(.medium)).foregroundStyle(.white.opacity(0.8))
+                    Text(home.homeName + " · " + home.houseSummary).font(.title3.weight(.medium)).foregroundStyle(stage.ink.opacity(0.8))
                     if let t = home.runningTimers.first {
                         Label { Text(timerInterval: Date()...max(Date(), t.ends), countsDown: true).monospacedDigit() } icon: { Image(systemName: "moon.zzz.fill") }
-                            .foregroundStyle(.white)
+                            .foregroundStyle(stage.ink)
                     }
                 }
                 if g.size.width >= 440 { Spacer(minLength: 0) }
@@ -488,9 +497,9 @@ struct LaptopDisplay: View {
                                     }
                                 }
                                 .frame(width: 34)
-                                .background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .background(stage.ink.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                Text(r.name).font(.caption2.weight(.medium)).foregroundStyle(.white.opacity(0.8)).lineLimit(1).frame(width: 52)
+                                Text(r.name).font(.caption2.weight(.medium)).foregroundStyle(stage.ink.opacity(0.8)).lineLimit(1).frame(width: 52)
                             }
                         }
                         .buttonStyle(.plain)
@@ -503,7 +512,7 @@ struct LaptopDisplay: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         }
-        .background(Theme.blue)
+        .background(stage.color)
     }
 }
 

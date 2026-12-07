@@ -95,26 +95,86 @@ extension View {
         raised(RoundedRectangle(cornerRadius: radius, style: .continuous), fill: AnyShapeStyle(fill ?? Theme.surface))
     }
     /// The page as a white sheet with round shoulders, running to the bottom of the screen
-    func sheetBody() -> some View {
-        let shape = UnevenRoundedRectangle(topLeadingRadius: Theme.sheetRadius, topTrailingRadius: Theme.sheetRadius, style: .continuous)
-        return self
-            .scrollContentBackground(.hidden)
-            .background { shape.fill(Theme.bg).ignoresSafeArea(edges: .bottom) }
-            .mask { shape.ignoresSafeArea(edges: .bottom) }
-    }
-    /// A page opened from another: the sheet under the system's bar, on blue, its title in white
-    func pushedSheet(_ title: String) -> some View {
-        sheetBody()
-            .background(Theme.blue.ignoresSafeArea())
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.hidden, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
-    }
+    func sheetBody() -> some View { modifier(SheetBody()) }
+    /// A page opened from another: the sheet under the system's bar, on the stage's color, its title in the stage's ink
+    func pushedSheet(_ title: String) -> some View { modifier(PushedSheet(title: title)) }
     /// A list keeps its right margin beside the system's vertical bar, where the system would otherwise run its rows to the edge
     func besideBar() -> some View { modifier(BesideBar()) }
     func sectionTitle() -> some View {
         font(.title3.weight(.bold)).foregroundStyle(Theme.text1)
+    }
+}
+
+/// The colors around a page. Blue with a soft white sheet, until a lit lamp's own page (or a lit room's) takes them
+/// over: the stage becomes the color the light is giving off, the sheet a pale wash of it, and the accent a deeper
+/// shade of it that still reads on white.
+struct Stage: Equatable {
+    var color: Color = Theme.blue
+    var sheet: Color = Theme.bg
+    var ink: Color = .white
+    var accent: Color = Theme.blue
+    var soft: Color = Theme.blueSoft
+
+    init() {}
+    init(light raw: Color) {
+        let c = raw.staged
+        color = c
+        sheet = c.mixed(with: .white, 0.84)
+        ink = c.ink
+        accent = c.deepened
+        soft = c.mixed(with: .white, 0.7)
+    }
+}
+extension EnvironmentValues {
+    @Entry var stage = Stage()
+}
+
+extension Color {
+    var rgb: (r: Double, g: Double, b: Double) {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(self).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return (Double(r), Double(g), Double(b))
+    }
+    func mixed(with other: Color, _ t: Double) -> Color {
+        let a = rgb, b = other.rgb
+        return Color(.sRGB, red: a.r + (b.r - a.r) * t, green: a.g + (b.g - a.g) * t, blue: a.b + (b.b - a.b) * t)
+    }
+    /// A light's color with enough of its hue left to fill a page: a near white lamp would otherwise wash the page out
+    var staged: Color {
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(self).getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        if s < 0.02 { return Color(hue: 0.1, saturation: 0.08, brightness: 0.9) }
+        return Color(hue: Double(h), saturation: Double(max(s, 0.24)), brightness: Double(min(b, 0.97)))
+    }
+    /// The same hue, deep and full enough to be read on white
+    var deepened: Color {
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(self).getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        return Color(hue: Double(h), saturation: Double(max(s, 0.6)), brightness: Double(min(b, s < 0.15 ? 0.45 : 0.62)))
+    }
+}
+
+private struct SheetBody: ViewModifier {
+    @Environment(\.stage) private var stage
+    func body(content: Content) -> some View {
+        let shape = UnevenRoundedRectangle(topLeadingRadius: Theme.sheetRadius, topTrailingRadius: Theme.sheetRadius, style: .continuous)
+        content
+            .scrollContentBackground(.hidden)
+            .background { shape.fill(stage.sheet).ignoresSafeArea(edges: .bottom) }
+            .mask { shape.ignoresSafeArea(edges: .bottom) }
+    }
+}
+private struct PushedSheet: ViewModifier {
+    @Environment(\.stage) private var stage
+    let title: String
+    func body(content: Content) -> some View {
+        content
+            .sheetBody()
+            .background(stage.color.ignoresSafeArea())
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbarColorScheme(stage.ink == .white ? .dark : .light, for: .navigationBar)
     }
 }
 

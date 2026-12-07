@@ -13,8 +13,9 @@ struct RootView: View {
     @State private var posture = Posture()
 
     var body: some View {
+        let stage = self.stage
         ZStack {
-            Theme.blue.ignoresSafeArea()
+            stage.color.ignoresSafeArea()
             if home.signedIn {
                 Shell()
             } else {
@@ -24,8 +25,11 @@ struct RootView: View {
         .background(PostureProbe(posture: posture).ignoresSafeArea())
         .environment(router)
         .environment(posture)
+        .environment(\.stage, stage)
+        .animation(.easeInOut(duration: 0.4), value: stage)
         .preferredColorScheme(.light)
-        .tint(Theme.blue)
+        .tint(stage.accent)
+        .onChange(of: stage.ink, initial: true) { _, ink in CasetaHostingController.paleStage = ink != .white }
         .onChange(of: phase) { _, p in if p == .active { home.wake() } }
         .onReceive(NotificationCenter.default.publisher(for: .casetaOpenRoute)) { n in
             if let r = n.object as? String { router.openRoute(r) }
@@ -34,6 +38,26 @@ struct RootView: View {
         #if DEBUG
         .task { if let r = ProcessInfo.processInfo.environment["CASETA_ROUTE"] { try? await Task.sleep(for: .seconds(1.5)); router.openRoute(r) } }
         #endif
+    }
+}
+
+extension RootView {
+    /// A lit lamp's own page, and a lit room on Home, take the colors of the light they show
+    var stage: Stage {
+        guard home.signedIn else { return Stage() }
+        if let last = (router.paths[router.section] ?? []).last {
+            if case .light(let id) = last, home.dev(id)?.isLamp == true, home.isOn(id) { return Stage(light: home.tint(id)) }
+            if case .room(let id) = last {
+                let ids = home.roomLights(id).map(\.id)
+                if ids.contains(where: home.isOn) { return Stage(light: home.tint(of: ids)) }
+            }
+            return Stage()
+        }
+        if router.section == .home, router.place != "house" {
+            let ids = home.roomLights(router.place).map(\.id)
+            if ids.contains(where: home.isOn) { return Stage(light: home.tint(of: ids)) }
+        }
+        return Stage()
     }
 }
 
@@ -76,7 +100,7 @@ struct SectionTabs<Content: View>: View {
         TabView(selection: Binding(get: { router.section.isTab ? router.section : .home }, set: { router.go($0) })) {
             ForEach(AppSection.tabs) { s in
                 Tab(s.title, systemImage: s.symbol, value: s) {
-                    if router.section == s || (!router.section.isTab && s == .home) { content(s) } else { Theme.blue.ignoresSafeArea() }
+                    if router.section == s || (!router.section.isTab && s == .home) { content(s) } else { Color.clear }
                 }
             }
         }
@@ -149,6 +173,7 @@ struct DestView: View {
 // ---------------------------------------------------------------- iPhone Duo
 /// Half open, like a laptop: the house on the top half as a display, the controls on the bottom half.
 struct LaptopLayout: View {
+    @Environment(\.stage) private var stage
     @Environment(Router.self) private var router
     @Environment(Posture.self) private var posture
     let size: CGSize
@@ -161,7 +186,7 @@ struct LaptopLayout: View {
             VStack(spacing: 0) {
                 LaptopDisplay()
                     .frame(height: top)
-                Theme.blue.frame(height: gap)
+                stage.color.frame(height: gap)
                 SectionStack(section: router.section)
                     .frame(maxHeight: .infinity)
             }
