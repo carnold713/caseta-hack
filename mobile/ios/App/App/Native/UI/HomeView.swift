@@ -1,40 +1,61 @@
 import SwiftUI
 
-/// Home: the whole house, what is pinned, the rooms, the scenes, and what is coming up.
+/// Home: the house and every room, one swipe apart. The name on the blue is where you are; swipe it (or tap the
+/// next one) to move. Under it is only what you'd reach for there: the brightness, the scenes, and the lights.
+/// Naming, pinning, timers and saving a scene are a level down, in the ⋯ menu.
 struct HomeView: View {
     @Environment(HomeStore.self) private var home
     @Environment(Router.self) private var router
 
+    private var places: [(id: String, name: String)] {
+        [("house", home.homeName)] + home.rooms.filter { !home.roomDevices($0.id).isEmpty }.map { ($0.id, $0.name) }
+    }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                PageHeader(title: home.homeName, eyebrow: greeting) {
-                    HStack(spacing: 10) {
-                        ConnDot()
-                        CircleIconButton(symbol: "moon.stars", label: "Nightstand") { router.nightstand = true }
+        @Bindable var router = router
+        let place = places.contains { $0.id == router.place } ? router.place : "house"
+        let on = place == "house" ? !home.litLights.isEmpty : home.roomOnCount(place) > 0
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    ConnDot(onBlue: true)
+                    Text(greeting).font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.8))
+                    Spacer()
+                    PlaceMenu(place: place)
+                    if place == "house" || !home.roomLights(place).isEmpty {
+                        HeaderPower(on: on) {
+                            if place == "house" { if on { home.allOff() } else { home.allOn() } } else { home.toggleRoom(place) }
+                        }
                     }
                 }
-                if !home.ready {
-                    ProgressView().tint(Theme.text3).frame(maxWidth: .infinity).padding(.top, 60)
-                } else {
-                    HouseStage(compact: false)
-                    TimersStrip()
-                    PinnedSection()
-                    RoomsStrip()
-                    ScenesStrip()
-                    UpNext()
-                }
+                .padding(.horizontal, 24)
+                PlaceCarousel(places: places, place: $router.place)
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 32)
-            .frame(maxWidth: 640)
-            .frame(maxWidth: .infinity)
+            .padding(.top, 10).padding(.bottom, 18)
+
+            ScrollView {
+                Group {
+                    if !home.ready {
+                        ProgressView().tint(Theme.text3).frame(maxWidth: .infinity).padding(.top, 80)
+                    } else if place == "house" {
+                        HousePane()
+                    } else {
+                        RoomPane(roomId: place)
+                    }
+                }
+                .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 40)
+                .frame(maxWidth: 640).frame(maxWidth: .infinity)
+                .id(place)
+                .transition(.opacity.combined(with: .offset(y: 12)))
+            }
+            .scrollIndicators(.hidden)
+            .refreshable { home.connect(); try? await Task.sleep(for: .milliseconds(700)) }
+            .sheetBody()
+            .animation(.snappy(duration: 0.3), value: place)
         }
-        .scrollIndicators(.hidden)
-        .background(alignment: .top) { HouseGlow() }
-        .background(Theme.bg)
+        .background(Theme.blue.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .refreshable { home.connect(); try? await Task.sleep(for: .milliseconds(700)) }
+        .sensoryFeedback(.selection, trigger: router.place)
     }
 
     private var greeting: String {
@@ -43,47 +64,190 @@ struct HomeView: View {
     }
 }
 
-/// The house's own light: one soft glow from the top of the screen in the colour of what is on.
-struct HouseGlow: View {
-    @Environment(HomeStore.self) private var home
+/// The names along the blue: the one at the left is where you are, the next ones wait, faded, to its right.
+struct PlaceCarousel: View {
+    let places: [(id: String, name: String)]
+    @Binding var place: String
+
     var body: some View {
-        let lvl = home.houseLevel, on = !home.litLights.isEmpty
-        RadialGradient(colors: [Theme.copper.opacity(on ? 0.12 + Double(lvl) / 600 : 0), .clear], center: .top, startRadius: 10, endRadius: 420)
-            .frame(height: 460)
-            .ignoresSafeArea()
-            .animation(.easeInOut(duration: 0.6), value: lvl)
-            .allowsHitTesting(false)
+        ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 26) {
+                ForEach(places, id: \.id) { p in
+                    let sel = p.id == place
+                    VStack(spacing: 6) {
+                        Text(p.name).font(.system(size: 34, weight: .bold)).foregroundStyle(.white.opacity(sel ? 1 : 0.38)).lineLimit(1)
+                        Circle().fill(.white).frame(width: 6, height: 6).opacity(sel ? 1 : 0)
+                    }
+                    .animation(.snappy(duration: 0.25), value: sel)
+                    .contentShape(Rectangle())
+                    .onTapGesture { withAnimation(.snappy) { place = p.id } }
+                    .id(p.id)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(sel ? [.isButton, .isSelected] : .isButton)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.viewAligned)
+        .scrollPosition(id: Binding(get: { place }, set: { if let v = $0 { place = v } }), anchor: .leading)
+        .contentMargins(.leading, 24, for: .scrollContent)
+        .contentMargins(.trailing, 260, for: .scrollContent)
+        .scrollIndicators(.hidden)
+        .clipped()
     }
 }
 
-/// The whole house: how many lights are on, one bar for all of them, All off and All on, and Goodnight (held).
-struct HouseStage: View {
+/// The ⋯ on the blue: what you do now and then, kept off the page
+struct PlaceMenu: View {
     @Environment(HomeStore.self) private var home
     @Environment(Router.self) private var router
-    var compact: Bool
-    @State private var start: [String: Int] = [:]
-    @State private var held = false
+    let place: String
+    var toolbar = false
+    @State private var naming = false
+    @State private var renaming = false
+    @State private var newName = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 12 : 16) {
-            Text("Whole house").sectionTitle()
-            Text(home.houseSummary)
-                .font(.system(size: compact ? 28 : 36, weight: .semibold)).foregroundStyle(Theme.text1)
-                .contentTransition(.numericText())
-                .animation(.snappy, value: home.houseSummary)
-            LevelSlider(value: home.houseLevel, height: compact ? 52 : 60, onBegin: {
-                start = Dictionary(uniqueKeysWithValues: home.houseLevelTargets.map { ($0, home.level($0)) })
-            }, onChange: { v in
-                home.setLevels(key: "house", start: start, to: v)
-            })
-            HStack(spacing: 12) {
-                PillButton(title: "All off", symbol: "power") { home.allOff() }
-                PillButton(title: home.houseOnLabel, symbol: "lightbulb") { home.allOn() }
+        let house = place == "house"
+        Menu {
+            Button("Save as a scene", systemImage: "wand.and.stars") { newName = ""; naming = true }
+            if house {
+                Button("Nightstand", systemImage: "moon.stars") { router.nightstand = true }
+            } else {
+                Menu("Turn off in…", systemImage: "moon.zzz") {
+                    ForEach([15, 30, 60], id: \.self) { m in Button(m == 60 ? "1 hour" : "\(m) minutes") { home.startTimer("a:\(place)", minutes: m) } }
+                }
+                if home.appRooms.contains(where: { $0["id"].string == place }) {
+                    Button("Rename", systemImage: "pencil") { newName = home.roomName(place); renaming = true }
+                }
             }
-            GoodnightButton()
+        } label: {
+            if toolbar { Image(systemName: "ellipsis") }
+            else {
+                Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 44, height: 44).background(.white.opacity(0.18), in: Circle())
+            }
         }
-        .padding(compact ? 16 : 20)
-        .card()
+        .accessibilityLabel("More")
+        .alert("New scene", isPresented: $naming) {
+            TextField("Name", text: $newName)
+            Button("Save") { if !newName.trimmingCharacters(in: .whitespaces).isEmpty { home.saveSceneFromNow(name: newName, room: house ? nil : place); Haptics.play("success") } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(house ? "Saves how every light in the house is right now." : "Saves how \(home.roomName(place))'s lights are right now.") }
+        .alert("Rename room", isPresented: $renaming) {
+            TextField("Name", text: $newName)
+            Button("Save") { if !newName.trimmingCharacters(in: .whitespaces).isEmpty { home.renameRoom(place, newName) } }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+}
+
+/// The number, what it means, and the bar that moves it
+struct LevelCard: View {
+    let level: Int
+    let on: Bool
+    let caption: String
+    var dimmable = true
+    var onBegin: () -> Void = {}
+    var onChange: (Int) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(on ? (dimmable ? "\(level)%" : "On") : "Off")
+                    .font(.system(size: 44, weight: .bold)).foregroundStyle(Theme.text1)
+                    .contentTransition(.numericText()).animation(.snappy, value: level).animation(.snappy, value: on)
+                Text(caption).font(.subheadline).foregroundStyle(Theme.text3)
+            }
+            if dimmable { LevelSlider(value: on ? level : 0, height: 64, onBegin: onBegin, onChange: onChange) }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card(28)
+    }
+}
+
+/// The whole house: one bar for everything that is on, Goodnight, then each room at a glance.
+struct HousePane: View {
+    @Environment(HomeStore.self) private var home
+    @Environment(Router.self) private var router
+    @State private var start: [String: Int] = [:]
+    private let cols = [GridItem(.adaptive(minimum: 150), spacing: 12)]
+
+    var body: some View {
+        let lit = home.litLights.count
+        VStack(alignment: .leading, spacing: 26) {
+            VStack(spacing: 12) {
+                LevelCard(level: home.houseLevel, on: lit > 0, caption: lit == 0 ? "Every light is off" : lit == 1 ? "1 light on" : "\(lit) lights on",
+                          onBegin: { start = Dictionary(uniqueKeysWithValues: home.houseLevelTargets.map { ($0, home.level($0)) }) },
+                          onChange: { home.setLevels(key: "house", start: start, to: $0) })
+                GoodnightButton()
+            }
+            TimersStrip()
+            let favs = home.favorites.compactMap { k -> Device? in k.hasPrefix("d:") ? home.dev(String(k.dropFirst(2))) : nil }.filter { $0.domain != "pico" }
+            if !favs.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Favourites").sectionTitle()
+                    LazyVGrid(columns: cols, spacing: 12) { ForEach(favs) { DeviceTile(device: $0) } }
+                }
+            }
+            let rooms = home.rooms.filter { !home.roomDevices($0.id).isEmpty }
+            if !rooms.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Rooms").sectionTitle()
+                    ForEach(rooms) { r in RoomCard(room: r) { withAnimation(.snappy) { router.place = r.id } } }
+                }
+            }
+        }
+    }
+}
+
+/// A room: its brightness, its scenes, its lights. Nothing else.
+struct RoomPane: View {
+    @Environment(HomeStore.self) private var home
+    let roomId: String
+    @State private var start: [String: Int] = [:]
+    private let cols = [GridItem(.adaptive(minimum: 150), spacing: 12)]
+
+    var body: some View {
+        let lights = home.roomLights(roomId)
+        let devices = home.roomDevices(roomId)
+        let onCount = home.roomOnCount(roomId)
+        VStack(alignment: .leading, spacing: 26) {
+            if !lights.isEmpty {
+                LevelCard(level: home.roomLevel(roomId), on: onCount > 0,
+                          caption: onCount == 0 ? "Lights off" : onCount == lights.count ? (lights.count == 1 ? "Light on" : "All \(lights.count) lights on") : "\(onCount) of \(lights.count) lights on",
+                          dimmable: lights.contains(where: \.isDimmer),
+                          onBegin: {
+                              let lit = lights.filter { home.isOn($0.id) }
+                              start = Dictionary(uniqueKeysWithValues: (lit.isEmpty ? lights : lit).map { ($0.id, home.level($0.id)) })
+                          },
+                          onChange: { home.setLevels(key: "a:\(roomId)", start: start, to: $0) })
+            }
+            let scenes = home.roomScenes(roomId)
+            if !scenes.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Scenes").sectionTitle()
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 10) {
+                            ForEach(scenes) { p in
+                                SceneChip(name: home.sceneShortName(p), showing: home.sceneShowing(roomId) == p.id) { home.runScene(p) }
+                                    .contextMenu { SceneMenu(scene: p) }
+                            }
+                        }
+                        .padding(.vertical, 12)
+                    }
+                    .scrollIndicators(.hidden)
+                    .padding(.horizontal, -20).contentMargins(.horizontal, 20, for: .scrollContent).padding(.vertical, -12)
+                }
+            }
+            if !devices.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(devices.count == lights.count ? "Lights" : "Devices").sectionTitle()
+                    LazyVGrid(columns: cols, spacing: 12) { ForEach(devices) { DeviceTile(device: $0) } }
+                }
+            }
+        }
     }
 }
 
@@ -97,22 +261,22 @@ struct GoodnightButton: View {
     var body: some View {
         HStack(spacing: 14) {
             ZStack {
-                Circle().fill(Surface.well).well(Circle())
-                Circle().trim(from: 0, to: progress).stroke(Theme.copper, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90))
-                Image(systemName: "moon.fill").foregroundStyle(holding ? Theme.copperHi : Theme.text2)
-                    .shadow(color: holding ? Theme.copper.opacity(0.8) : .clear, radius: 6)
-                    .scaleEffect(holding ? 1.15 : 1)
-                    .animation(.spring(response: 0.3, dampingFraction: 0.6), value: holding)
+                Circle().fill(Theme.blueSoft)
+                Circle().trim(from: 0, to: progress).stroke(Theme.blue, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90)).padding(1.5)
+                Image(systemName: "moon.fill").foregroundStyle(Theme.blue)
+                    .scaleEffect(holding ? 1.15 : 1).animation(.spring(response: 0.3, dampingFraction: 0.6), value: holding)
             }
             .frame(width: 44, height: 44)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Goodnight").font(.body.weight(.semibold)).foregroundStyle(Theme.text1)
+                Text("Goodnight").font(.body.weight(.bold)).foregroundStyle(Theme.text1)
                 Text(holding ? "Keep holding" : "Hold to turn everything off").font(.footnote).foregroundStyle(Theme.text3)
             }
             Spacer()
         }
+        .padding(12)
+        .card(24)
         .contentShape(Rectangle())
-        .scaleEffect(holding ? 0.98 : 1)
+        .scaleEffect(holding ? 0.97 : 1)
         .animation(.spring(response: 0.25, dampingFraction: 0.7), value: holding)
         .onLongPressGesture(minimumDuration: 0.9, maximumDistance: 30) {
             home.goodnight()
@@ -129,115 +293,28 @@ struct GoodnightButton: View {
     }
 }
 
+/// Sleep timers that are counting down. Shown only while one is.
 struct TimersStrip: View {
     @Environment(HomeStore.self) private var home
     var body: some View {
         let ts = home.runningTimers
         if !ts.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Sleep timers").sectionTitle()
+            VStack(spacing: 10) {
                 ForEach(ts, id: \.key) { t in
                     HStack(spacing: 12) {
-                        Image(systemName: "moon.zzz.fill").foregroundStyle(Theme.copper).shadow(color: Theme.copper.opacity(0.6), radius: 5)
-                            .frame(width: 36, height: 36).well(Circle(), fill: Theme.inset)
+                        Image(systemName: "moon.zzz.fill").foregroundStyle(Theme.blue)
+                            .frame(width: 40, height: 40).background(Theme.blueSoft, in: Circle())
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(t.name.prefix(1).uppercased() + t.name.dropFirst()).foregroundStyle(Theme.text1)
+                            Text(t.name.prefix(1).uppercased() + t.name.dropFirst()).font(.body.weight(.semibold)).foregroundStyle(Theme.text1)
                             Text("Off at \(t.ends.formatted(date: .omitted, time: .shortened))").font(.footnote).foregroundStyle(Theme.text3)
                         }
                         Spacer()
-                        Text(timerInterval: Date()...max(Date(), t.ends), countsDown: true).monospacedDigit().foregroundStyle(Theme.copperHi)
+                        Text(timerInterval: Date()...max(Date(), t.ends), countsDown: true).monospacedDigit().font(.body.weight(.semibold)).foregroundStyle(Theme.blue)
                         Button { home.cancelTimer(t.key) } label: { Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(Theme.text2).frame(width: 32, height: 32) }
-                            .buttonStyle(KeyStyle(shape: Circle(), depth: 0.5)).accessibilityLabel("Cancel timer")
+                            .buttonStyle(KeyStyle(shape: Circle(), flat: true)).accessibilityLabel("Cancel timer")
                     }
-                    .padding(12).card(18)
+                    .padding(12).card(24)
                 }
-            }
-        }
-    }
-}
-
-struct PinnedSection: View {
-    @Environment(HomeStore.self) private var home
-    @Environment(Router.self) private var router
-    private let cols = [GridItem(.adaptive(minimum: 150), spacing: 12)]
-
-    var body: some View {
-        let keys = home.favorites
-        let rooms = keys.compactMap { k -> Room? in k.hasPrefix("a:") ? home.room(String(k.dropFirst(2))) : nil }
-        let lights = keys.compactMap { k -> Device? in k.hasPrefix("d:") ? home.dev(String(k.dropFirst(2))) : nil }.filter { $0.domain != "pico" }
-        let scenes = keys.compactMap { k -> Scene? in k.hasPrefix("p:") ? home.scenes.first { $0.id == String(k.dropFirst(2)) } : nil }
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Pinned").sectionTitle()
-            if rooms.isEmpty && lights.isEmpty && scenes.isEmpty {
-                HStack(spacing: 12) {
-                    Image(systemName: "pin").foregroundStyle(Theme.text3)
-                    Text("Touch and hold a room, a light or a scene to pin it here.").font(.subheadline).foregroundStyle(Theme.text3)
-                }
-                .padding(16).frame(maxWidth: .infinity, alignment: .leading).card(18)
-            } else {
-                ForEach(rooms) { r in RoomCard(room: r, compact: true) }
-                if !lights.isEmpty {
-                    LazyVGrid(columns: cols, spacing: 12) { ForEach(lights) { DeviceTile(device: $0) } }
-                }
-                if !scenes.isEmpty {
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 10) {
-                            ForEach(scenes) { p in SceneChip(name: p.name) { home.runScene(p) } }
-                        }
-                    }
-                    .scrollIndicators(.hidden)
-                }
-            }
-        }
-    }
-}
-
-struct RoomsStrip: View {
-    @Environment(HomeStore.self) private var home
-    @Environment(Router.self) private var router
-    var body: some View {
-        let rooms = home.rooms.filter { !home.roomDevices($0.id).isEmpty }
-        if !rooms.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("Rooms").sectionTitle()
-                    Spacer()
-                    Button("See all") { router.go(.rooms) }.font(.subheadline.weight(.medium))
-                }
-                ScrollView(.horizontal) {
-                    HStack(spacing: 12) {
-                        ForEach(rooms) { r in RoomCard(room: r, compact: true).frame(width: 220) }
-                    }
-                    .scrollTargetLayout()
-                }
-                .scrollTargetBehavior(.viewAligned)
-                .scrollIndicators(.hidden)
-                .padding(.horizontal, -20).contentMargins(.horizontal, 20, for: .scrollContent)
-            }
-        }
-    }
-}
-
-struct ScenesStrip: View {
-    @Environment(HomeStore.self) private var home
-    @Environment(Router.self) private var router
-    var body: some View {
-        let all = home.scenes
-        if !all.isEmpty || !home.lutronScenes.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("Scenes").sectionTitle()
-                    Spacer()
-                    Button("All scenes") { router.open(.scenes) }.font(.subheadline.weight(.medium))
-                }
-                ScrollView(.horizontal) {
-                    HStack(spacing: 10) {
-                        ForEach(all) { p in SceneChip(name: p.name, showing: p.area.map { home.sceneShowing($0) == p.id } ?? false) { home.runScene(p) } }
-                        ForEach(home.lutronScenes) { s in SceneChip(name: s.name, lutron: true) { home.runLutronScene(s) } }
-                    }
-                }
-                .scrollIndicators(.hidden)
-                .padding(.horizontal, -20).contentMargins(.horizontal, 20, for: .scrollContent)
             }
         }
     }
@@ -252,64 +329,64 @@ struct UpNext: View {
             .filter { $0.1 > Date() && $0.1 < Date().addingTimeInterval(24 * 3600) }.min { $0.1 < $1.1 }
         if let (r, at) = next {
             Button { router.open(.routine(r.id)) } label: {
-                Row(symbol: "clock", title: r.name, sub: "\(at.formatted(date: .omitted, time: .shortened)) · \(home.describe(r.actions))") { Chevron() }
-                    .card(18)
+                Row(symbol: "clock", title: "Next: \(r.name)", sub: "\(at.formatted(date: .omitted, time: .shortened)) · \(home.describe(r.actions))") { Chevron() }
             }
-            .buttonStyle(Pressable())
+            .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 24, style: .continuous)))
         }
     }
 }
 
-/// The top half of a half-open iPhone Duo: a display of the house, read from across the room.
+/// A display of the house, read from across the room: the top half of a half-open iPhone Duo, and the second page of
+/// an open one before anything is opened.
 struct LaptopDisplay: View {
     @Environment(HomeStore.self) private var home
     @Environment(Router.self) private var router
 
     var body: some View {
+        GeometryReader { g in
         TimelineView(.periodic(from: .now, by: 30)) { ctx in
-            ZStack {
-                HouseGlow()
-                HStack(alignment: .center, spacing: 28) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(ctx.date.formatted(date: .omitted, time: .shortened))
-                            .font(.system(size: 64, weight: .thin, design: .rounded)).foregroundStyle(Theme.text1)
-                            .minimumScaleFactor(0.5).lineLimit(1)
-                        Text(home.homeName + " · " + home.houseSummary).font(.title3).foregroundStyle(Theme.text2)
-                        if let t = home.runningTimers.first {
-                            Label { Text(timerInterval: Date()...max(Date(), t.ends), countsDown: true).monospacedDigit() } icon: { Image(systemName: "moon.zzz.fill") }
-                                .foregroundStyle(Theme.copperHi)
-                        }
+            // side by side when there is room, stacked on a narrow page
+            let layout = g.size.width < 440 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 28)) : AnyLayout(HStackLayout(alignment: .center, spacing: 28))
+            layout {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(ctx.date.formatted(date: .omitted, time: .shortened))
+                        .font(.system(size: 64, weight: .bold)).foregroundStyle(.white)
+                        .minimumScaleFactor(0.5).lineLimit(1)
+                    Text(home.homeName + " · " + home.houseSummary).font(.title3.weight(.medium)).foregroundStyle(.white.opacity(0.8))
+                    if let t = home.runningTimers.first {
+                        Label { Text(timerInterval: Date()...max(Date(), t.ends), countsDown: true).monospacedDigit() } icon: { Image(systemName: "moon.zzz.fill") }
+                            .foregroundStyle(.white)
                     }
-                    Spacer(minLength: 0)
-                    // every room as a column of light: tall and copper when it is bright
-                    HStack(alignment: .bottom, spacing: 10) {
-                        ForEach(home.rooms.filter { !home.roomLights($0.id).isEmpty }.prefix(8)) { r in
-                            let on = home.roomOnCount(r.id) > 0, lv = home.roomLevel(r.id)
-                            Button { router.open(.room(r.id)) } label: {
-                                VStack(spacing: 6) {
-                                    GeometryReader { g in
-                                        VStack { Spacer(minLength: 0)
-                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                .fill(on ? AnyShapeStyle(LinearGradient(colors: [Theme.copperHi, Theme.copper], startPoint: .top, endPoint: .bottom)) : AnyShapeStyle(Color.clear))
-                                                .frame(height: max(10, g.size.height * CGFloat(on ? lv : 0) / 100))
-                                                .shadow(color: Theme.copper.opacity(on ? 0.2 + Double(lv) / 250 : 0), radius: 10)
-                                                .padding(4)
-                                        }
-                                    }
-                                    .frame(width: 34)
-                                    .well(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                    Text(r.name).font(.caption2).foregroundStyle(Theme.text3).lineLimit(1).frame(width: 52)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .animation(.snappy, value: lv)
-                        }
-                    }
-                    .frame(maxHeight: 240)
                 }
-                .padding(.horizontal, 32).padding(.vertical, 20)
+                if g.size.width >= 440 { Spacer(minLength: 0) }
+                // every room as a column: tall and white when it is bright
+                HStack(alignment: .bottom, spacing: 10) {
+                    ForEach(home.rooms.filter { !home.roomLights($0.id).isEmpty }.prefix(8)) { r in
+                        let on = home.roomOnCount(r.id) > 0, lv = home.roomLevel(r.id)
+                        Button { router.section = .home; router.place = r.id } label: {
+                            VStack(spacing: 6) {
+                                GeometryReader { g in
+                                    VStack { Spacer(minLength: 0)
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white)
+                                            .frame(height: max(0, g.size.height * CGFloat(on ? lv : 0) / 100))
+                                    }
+                                }
+                                .frame(width: 34)
+                                .background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                Text(r.name).font(.caption2.weight(.medium)).foregroundStyle(.white.opacity(0.8)).lineLimit(1).frame(width: 52)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .animation(.snappy, value: lv)
+                    }
+                }
+                .frame(maxHeight: 240)
             }
+            .padding(.horizontal, 32).padding(.vertical, 20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Theme.bg)
+        }
+        .background(Theme.blue)
     }
 }

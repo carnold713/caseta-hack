@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A light's own page: On and Off, its brightness as one tall bar, its white and colour (a Hue lamp), a fan's
-/// speeds, a shade's open and close, and a sleep timer.
+/// A light's own page: how bright, and the tank that sets it. Its white, its colour and a sleep timer are one tap
+/// down, on the pills under it. A fan shows its speeds; a shade, how open it is.
 struct LightView: View {
     @Environment(HomeStore.self) private var home
     let deviceId: String
@@ -11,39 +11,30 @@ struct LightView: View {
     var body: some View {
         if let d = home.dev(deviceId) {
             let on = home.isOn(d.id)
-            let st = home.states[d.id]
             ScrollView {
-                VStack(spacing: 24) {
-                    hero(d, on: on, st: st)
+                Group {
                     switch d.domain {
                     case "fan": FanControls(device: d)
                     case "cover": ShadeControls(device: d)
                     default: LampControls(device: d)
                     }
-                    if d.domain != "cover" { SleepTimerCard(device: d) }
-                    if d.isHue || d.isNanoleaf || d.domain == "light" || d.domain == "switch" {
-                        Text(d.bridgeName != d.name ? "\(d.bridgeName) in the bridge · \(kindName(d))" : kindName(d))
-                            .font(.footnote).foregroundStyle(Theme.text4)
-                    }
                 }
-                .padding(.horizontal, 20).padding(.bottom, 32)
-                .frame(maxWidth: 560).frame(maxWidth: .infinity)
+                .padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 40)
+                .frame(maxWidth: 520).frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
-            .background(alignment: .top) {
-                RadialGradient(colors: [Theme.glow(level: home.level(d.id), kelvin: st?.kelvin, hex: st?.hex).opacity(on ? 0.16 + Double(home.level(d.id)) / 400 : 0), .clear],
-                               center: .top, startRadius: 4, endRadius: 380)
-                    .frame(height: 420).ignoresSafeArea().animation(.easeInOut(duration: 0.4), value: home.level(d.id))
-            }
-            .background(Theme.bg)
-            .navigationTitle(d.name)
-            .navigationBarTitleDisplayMode(.inline)
+            .pushedSheet(d.name)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
-                        Button(home.isPinned("d:\(d.id)") ? "Unpin from Home" : "Pin to Home", systemImage: "pin") { home.togglePin("d:\(d.id)") }
+                        Button(home.isPinned("d:\(d.id)") ? "Remove from favourites" : "Add to favourites", systemImage: "star") { home.togglePin("d:\(d.id)") }
                         Button("Rename", systemImage: "pencil") { newName = d.name; renaming = true }
-                    } label: { Image(systemName: "ellipsis.circle") }
+                    } label: { Image(systemName: "ellipsis") }
+                    .accessibilityLabel("More").tint(.white)
+                    if d.domain != "cover" {
+                        Button { home.toggleLight(d.id) } label: { Image(systemName: on ? "power.circle.fill" : "power") }
+                            .accessibilityLabel(on ? "Turn off" : "Turn on").tint(.white)
+                    }
                 }
             }
             .alert("Rename", isPresented: $renaming) {
@@ -54,25 +45,21 @@ struct LightView: View {
             }
         } else {
             ContentUnavailableView("This light is gone", systemImage: "lightbulb.slash", description: Text("It was removed or hidden."))
-                .background(Theme.bg)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .pushedSheet("")
         }
     }
+}
 
-    private func kindName(_ d: Device) -> String {
-        if d.isHue { return "Philips Hue" }
-        if d.isNanoleaf { return "Nanoleaf" }
-        return Pico.modelNames[d.type] ?? d.type.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression)
-    }
-
-    private func hero(_ d: Device, on: Bool, st: LightState?) -> some View {
-        VStack(spacing: 10) {
-            ArtImage(name: d.art(kind: home.lightKind(d.id)))
-                .foregroundStyle(on ? Theme.glow(level: home.level(d.id), kelvin: st?.kelvin, hex: st?.hex) : Theme.text3)
-                .frame(width: 96, height: 96)
-                .shadow(color: on ? Theme.copper.opacity(0.5) : .clear, radius: 24)
-                .padding(.top, 8)
-            Text(home.roomName(home.roomId(of: d))).font(.subheadline).foregroundStyle(Theme.text3)
-            Text(d.name).font(.system(size: 30, weight: .bold)).foregroundStyle(Theme.text1).multilineTextAlignment(.center)
+/// The big number at the top of a control page
+struct BigValue: View {
+    let value: String
+    let caption: String
+    var body: some View {
+        VStack(spacing: 4) {
+            Text(value).font(.system(size: 56, weight: .bold)).foregroundStyle(Theme.text1)
+                .contentTransition(.numericText()).animation(.snappy, value: value)
+            Text(caption).font(.body).foregroundStyle(Theme.text3)
         }
     }
 }
@@ -80,88 +67,151 @@ struct LightView: View {
 struct LampControls: View {
     @Environment(HomeStore.self) private var home
     let device: Device
-    @State private var kelvin: Double = 2700
-    @State private var color: Color = Theme.copper
+    @State private var sheet: Extra?
+
+    enum Extra: String, Identifiable { case white, colour, timer; var id: String { rawValue } }
 
     var body: some View {
         let on = home.isOn(device.id)
-        let st = home.states[device.id]
-        VStack(spacing: 18) {
-            HStack(spacing: 12) {
-                PillButton(title: "On", symbol: "lightbulb.fill", prominent: on) { if !on { home.toggleLight(device.id) } }
-                PillButton(title: "Off", symbol: "power") { if on { home.toggleLight(device.id) } }
-            }
+        let level = home.level(device.id)
+        VStack(spacing: 28) {
             if device.isDimmer {
-                HStack(alignment: .center, spacing: 22) {
-                    LevelSlider(value: home.level(device.id), vertical: true, tint: AnyShapeStyle(LinearGradient(colors: [Theme.copper, Theme.glow(level: 100, kelvin: st?.kelvin, hex: st?.hex)], startPoint: .bottom, endPoint: .top)),
-                                onChange: { home.setLevel(device.id, $0) })
-                        .frame(width: 112, height: 300)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("\(home.level(device.id))%").font(.system(size: 48, weight: .semibold, design: .rounded)).foregroundStyle(Theme.text1)
-                            .contentTransition(.numericText()).animation(.snappy, value: home.level(device.id))
-                        Text(on ? "Brightness" : "Off").foregroundStyle(Theme.text3)
-                        HStack(spacing: 8) {
-                            ForEach([10, 50, 100], id: \.self) { v in
-                                Button { Haptics.play("selection"); home.setLevel(device.id, v) } label: {
-                                    Text("\(v)%").font(.footnote.weight(.semibold)).foregroundStyle(home.level(device.id) == v && on ? Theme.tileOnInk : Theme.text1)
-                                        .frame(width: 52, height: 36)
-                                }
-                                    .buttonStyle(KeyStyle(shape: Capsule(), lit: home.level(device.id) == v && on, depth: 0.5))
-                            }
-                        }
-                        .padding(.top, 8)
+                BigValue(value: on ? "\(level)%" : "Off", caption: "Brightness")
+                LevelSlider(value: level, vertical: true, onChange: { home.setLevel(device.id, $0) })
+                    .frame(width: 172, height: 340)
+            } else {
+                BigValue(value: on ? "On" : "Off", caption: home.roomName(home.roomId(of: device)))
+                Button { home.toggleLight(device.id) } label: {
+                    Image(systemName: "power").font(.system(size: 54, weight: .bold)).foregroundStyle(on ? Color.white : Theme.text3)
+                        .frame(width: 172, height: 172)
+                }
+                .buttonStyle(KeyStyle(shape: Circle(), lit: on))
+                .padding(.vertical, 40)
+            }
+            HStack(spacing: 10) {
+                if device.ct { PillButton(title: "White", symbol: "sun.max") { sheet = .white } }
+                if device.color { PillButton(title: "Colour", symbol: "paintpalette") { sheet = .colour } }
+                TimerPill(device: device) { sheet = .timer }
+            }
+        }
+        .sheet(item: $sheet) { which in
+            VStack(alignment: .leading, spacing: 18) {
+                switch which {
+                case .white: WhiteControls(device: device)
+                case .colour: ColourControls(device: device)
+                case .timer: SleepTimerControls(device: device)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(24).padding(.top, 8)
+            .presentationDetents([.height(which == .colour ? 320 : 260)])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(Theme.bg)
+            .presentationCornerRadius(Theme.sheetRadius)
+        }
+    }
+}
+
+/// The timer pill: says "Timer", or counts down while one is running
+struct TimerPill: View {
+    @Environment(HomeStore.self) private var home
+    let device: Device
+    var action: () -> Void
+    var body: some View {
+        if let ends = home.timerOn(device: device.id), ends > Date() {
+            Button(action: action) {
+                HStack(spacing: 8) {
+                    Image(systemName: "moon.zzz.fill")
+                    Text(timerInterval: Date()...ends, countsDown: true).monospacedDigit()
+                }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 54)
+            }
+            .buttonStyle(KeyStyle(shape: Capsule(), lit: true))
+        } else {
+            PillButton(title: "Timer", symbol: "moon.zzz", action: action)
+        }
+    }
+}
+
+struct WhiteControls: View {
+    @Environment(HomeStore.self) private var home
+    let device: Device
+    @State private var kelvin: Double = 2700
+    var body: some View {
+        HStack { Text("White").sectionTitle(); Spacer(); Text("\(Int(kelvin))K").font(.subheadline).foregroundStyle(Theme.text3).monospacedDigit() }
+        Slider(value: $kelvin, in: 2200...6500, step: 100) { editing in if !editing { home.setColor(device.id, kelvin: Int(kelvin)) } }
+            .tint(Theme.blue)
+        HStack(spacing: 8) {
+            ForEach([("Candle", 2200), ("Warm", 2700), ("Soft", 3500), ("Day", 5000), ("Cool", 6500)], id: \.1) { name, k in
+                let sel = abs(Int(kelvin) - k) < 100
+                Button { kelvin = Double(k); home.setColor(device.id, kelvin: k); Haptics.play("selection") } label: {
+                    VStack(spacing: 6) {
+                        Circle().fill(Color(kelvin: k)).frame(width: 40, height: 40)
+                            .overlay(Circle().strokeBorder(sel ? Theme.blue : Theme.line, lineWidth: sel ? 3 : 1))
+                            .scaleEffect(sel ? 1.1 : 1).animation(.spring(response: 0.3, dampingFraction: 0.6), value: sel)
+                        Text(name).font(.caption.weight(sel ? .bold : .regular)).foregroundStyle(sel ? Theme.text1 : Theme.text3)
                     }
-                    Spacer(minLength: 0)
+                }.buttonStyle(.plain).frame(maxWidth: .infinity)
+            }
+        }
+        .onAppear { if let k = home.states[device.id]?.kelvin { kelvin = Double(k) } }
+    }
+}
+
+struct ColourControls: View {
+    @Environment(HomeStore.self) private var home
+    let device: Device
+    @State private var color: Color = Theme.blue
+    var body: some View {
+        let hex = home.states[device.id]?.hex
+        HStack {
+            Text("Colour").sectionTitle()
+            Spacer()
+            ColorPicker("", selection: $color, supportsOpacity: false).labelsHidden()
+                .onChange(of: color) { _, c in home.setColor(device.id, hex: c.hexString) }
+        }
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 6), spacing: 12) {
+            ForEach(["#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#00c7be", "#30b0c7", "#007aff", "#5856d6", "#af52de", "#ff2d55", "#ff6b9a", "#ffd6a5"], id: \.self) { h in
+                Button { home.setColor(device.id, hex: h); Haptics.play("selection") } label: {
+                    Circle().fill(Color(hexString: h)!).frame(height: 44)
+                        .overlay(Circle().strokeBorder(.white, lineWidth: hex == h ? 3 : 0).padding(3))
+                        .scaleEffect(hex == h ? 1.1 : 1).animation(.spring(response: 0.3, dampingFraction: 0.6), value: hex)
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+struct SleepTimerControls: View {
+    @Environment(HomeStore.self) private var home
+    @Environment(\.dismiss) private var dismiss
+    let device: Device
+    var body: some View {
+        let on = home.isOn(device.id)
+        HStack {
+            Text("Turn off in").sectionTitle()
+            Spacer()
+            if let ends = home.timerOn(device: device.id), ends > Date() {
+                Text(timerInterval: Date()...ends, countsDown: true).monospacedDigit().font(.body.weight(.semibold)).foregroundStyle(Theme.blue)
+            }
+        }
+        if let ends = home.timerOn(device: device.id), ends > Date() {
+            HStack(spacing: 10) {
+                PillButton(title: "Add 15 min", symbol: "plus") { home.startTimer("d:\(device.id)", minutes: max(1, Int(ends.timeIntervalSinceNow / 60) + 15)) }
+                PillButton(title: "Cancel timer", symbol: "xmark") { home.cancelTimer("d:\(device.id)"); dismiss() }
+            }
+        } else {
+            HStack(spacing: 8) {
+                ForEach([15, 30, 60, 90], id: \.self) { m in
+                    Button { home.startTimer("d:\(device.id)", minutes: m); Haptics.play("success"); dismiss() } label: {
+                        Text(m == 60 ? "1 hr" : "\(m) min").font(.subheadline.weight(.semibold)).foregroundStyle(on ? Theme.text1 : Theme.text4)
+                            .frame(maxWidth: .infinity, minHeight: 54)
+                    }
+                    .buttonStyle(KeyStyle(shape: Capsule()))
+                    .disabled(!on)
                 }
             }
-            if device.ct {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack { Text("White").sectionTitle(); Spacer(); Text("\(Int(kelvin))K").font(.footnote).foregroundStyle(Theme.text3) }
-                    Slider(value: $kelvin, in: 2200...6500, step: 100) { editing in if !editing { home.setColor(device.id, kelvin: Int(kelvin)) } }
-                        .tint(Color(kelvin: Int(kelvin)))
-                    HStack(spacing: 8) {
-                        ForEach([("Candle", 2200), ("Warm", 2700), ("Soft", 3500), ("Day", 5000), ("Cool", 6500)], id: \.1) { name, k in
-                            Button { kelvin = Double(k); home.setColor(device.id, kelvin: k); Haptics.play("selection") } label: {
-                                VStack(spacing: 4) {
-                                    Circle().fill(Color(kelvin: k)).frame(width: 28, height: 28)
-                                        .overlay(Circle().fill(LinearGradient(colors: [.white.opacity(0.6), .clear], startPoint: .top, endPoint: .center)).padding(3))
-                                        .overlay(Circle().strokeBorder(.white, lineWidth: abs(Int(kelvin) - k) < 100 ? 2.5 : 0))
-                                        .shadow(color: Color(kelvin: k).opacity(0.5), radius: abs(Int(kelvin) - k) < 100 ? 8 : 2)
-                                        .scaleEffect(abs(Int(kelvin) - k) < 100 ? 1.12 : 1)
-                                        .animation(.spring(response: 0.3, dampingFraction: 0.6), value: kelvin)
-                                    Text(name).font(.caption2).foregroundStyle(Theme.text3)
-                                }
-                            }.buttonStyle(.plain).frame(maxWidth: .infinity)
-                        }
-                    }
-                }
-                .padding(16).card(18)
-                .onAppear { if let k = st?.kelvin { kelvin = Double(k) } }
-            }
-            if device.color {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text("Colour").sectionTitle()
-                        Spacer()
-                        ColorPicker("", selection: $color, supportsOpacity: false).labelsHidden()
-                            .onChange(of: color) { _, c in home.setColor(device.id, hex: c.hexString) }
-                    }
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 10) {
-                        ForEach(["#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#00c7be", "#30b0c7", "#007aff", "#5856d6", "#af52de", "#ff2d55", "#ff6b9a", "#ffd6a5"], id: \.self) { h in
-                            Button { home.setColor(device.id, hex: h); Haptics.play("selection") } label: {
-                                // little glass lenses, lit in their colour
-                                Circle().fill(Color(hexString: h)!).frame(height: 36)
-                                    .overlay(Circle().fill(LinearGradient(colors: [.white.opacity(0.55), .clear], startPoint: .top, endPoint: .center)).padding(4))
-                                    .overlay(Circle().strokeBorder(.white, lineWidth: st?.hex == h ? 3 : 0))
-                                    .shadow(color: Color(hexString: h)!.opacity(st?.hex == h ? 0.8 : 0.3), radius: st?.hex == h ? 10 : 3)
-                                    .scaleEffect(st?.hex == h ? 1.08 : 1)
-                                    .animation(.spring(response: 0.3, dampingFraction: 0.6), value: st?.hex)
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                }
-                .padding(16).card(18)
-            }
+            if !on { Text("Turn it on to start a timer.").font(.footnote).foregroundStyle(Theme.text3) }
         }
     }
 }
@@ -171,18 +221,22 @@ struct FanControls: View {
     let device: Device
     var body: some View {
         let cur = FanSpeed(rawValue: home.states[device.id]?.fanSpeed ?? "Off") ?? .off
-        VStack(spacing: 10) {
-            ForEach(FanSpeed.allCases.reversed(), id: \.self) { s in
-                Button { home.setFan(device.id, s) } label: {
-                    HStack {
-                        Image(systemName: s == .off ? "fan.slash" : "fan").foregroundStyle(cur == s ? Theme.tileOnInk : Theme.text2)
-                        Text(s == .off ? "Off" : s.label).font(.body.weight(.semibold)).foregroundStyle(cur == s ? Theme.tileOnInk : Theme.text1)
-                        Spacer()
-                        if cur == s { Image(systemName: "checkmark").foregroundStyle(Theme.tileOnInk) }
+        VStack(spacing: 28) {
+            BigValue(value: cur == .off ? "Off" : cur.label, caption: "Fan speed")
+            VStack(spacing: 10) {
+                ForEach(FanSpeed.allCases.reversed(), id: \.self) { s in
+                    Button { home.setFan(device.id, s) } label: {
+                        HStack {
+                            Image(systemName: s == .off ? "fan.slash" : "fan")
+                            Text(s == .off ? "Off" : s.label).font(.body.weight(.semibold))
+                            Spacer()
+                            if cur == s { Image(systemName: "checkmark").font(.body.weight(.bold)) }
+                        }
+                        .foregroundStyle(cur == s ? Color.white : Theme.text1)
+                        .padding(.horizontal, 22).frame(height: 58)
                     }
-                    .padding(.horizontal, 18).frame(height: 54)
+                    .buttonStyle(KeyStyle(shape: Capsule(), lit: cur == s))
                 }
-                .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), lit: cur == s, depth: 0.7))
             }
         }
     }
@@ -192,50 +246,16 @@ struct ShadeControls: View {
     @Environment(HomeStore.self) private var home
     let device: Device
     var body: some View {
-        VStack(spacing: 14) {
-            Text(home.level(device.id) == 0 ? "Closed" : home.level(device.id) >= 100 ? "Open" : "\(home.level(device.id))% open")
-                .font(.title2.weight(.semibold)).foregroundStyle(Theme.text1)
-            HStack(spacing: 12) {
+        let l = home.level(device.id)
+        VStack(spacing: 28) {
+            BigValue(value: l == 0 ? "Closed" : l >= 100 ? "Open" : "\(l)%", caption: l == 0 || l >= 100 ? "Shade" : "Open")
+            LevelSlider(value: l, vertical: true, onChange: { home.setLevel(device.id, $0) })
+                .frame(width: 172, height: 340)
+            HStack(spacing: 10) {
                 PillButton(title: "Open", symbol: "arrow.up") { home.shade(device.id, "raise") }
                 PillButton(title: "Stop", symbol: "stop.fill") { home.shade(device.id, "stop") }
                 PillButton(title: "Close", symbol: "arrow.down") { home.shade(device.id, "lower") }
             }
-            LevelSlider(value: home.level(device.id), onChange: { home.setLevel(device.id, $0) })
         }
-    }
-}
-
-struct SleepTimerCard: View {
-    @Environment(HomeStore.self) private var home
-    let device: Device
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label("Sleep timer", systemImage: "moon.zzz").font(.body.weight(.semibold)).foregroundStyle(Theme.text1)
-                Spacer()
-                if let ends = home.timerOn(device: device.id), ends > Date() {
-                    Text(timerInterval: Date()...ends, countsDown: true).monospacedDigit().foregroundStyle(Theme.copperHi)
-                }
-            }
-            if let ends = home.timerOn(device: device.id), ends > Date() {
-                HStack(spacing: 10) {
-                    PillButton(title: "Add 15 min", symbol: "plus") { home.startTimer("d:\(device.id)", minutes: max(1, Int(ends.timeIntervalSinceNow / 60) + 15)) }
-                    PillButton(title: "Cancel", symbol: "xmark") { home.cancelTimer("d:\(device.id)") }
-                }
-            } else {
-                HStack(spacing: 8) {
-                    ForEach([15, 30, 60, 90], id: \.self) { m in
-                        Button { home.startTimer("d:\(device.id)", minutes: m) } label: {
-                            Text(m == 60 ? "1 hr" : "\(m) min").font(.subheadline.weight(.semibold)).foregroundStyle(home.isOn(device.id) ? Theme.text1 : Theme.text4)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                        }
-                            .buttonStyle(KeyStyle(shape: Capsule(), depth: 0.5))
-                            .disabled(!home.isOn(device.id))
-                    }
-                }
-                if !home.isOn(device.id) { Text("Turn it on to start a timer.").font(.footnote).foregroundStyle(Theme.text3) }
-            }
-        }
-        .padding(16).card(18)
     }
 }

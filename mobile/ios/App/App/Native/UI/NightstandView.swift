@@ -70,11 +70,11 @@ struct SignInView: View {
     @State private var error: String?
 
     var body: some View {
-        ScrollView {
+        VStack(spacing: 0) {
+          BlueHeader(title: "Caseta", eyebrow: "Sign in to your hub to see your home")
+            .padding(.top, 40)
+          ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                Image(systemName: "lightbulb.max.fill").font(.system(size: 44)).foregroundStyle(Theme.copper).padding(.top, 60)
-                Text("Caseta").font(.system(size: 40, weight: .bold)).foregroundStyle(Theme.text1)
-                Text("Sign in to your hub to see your home.").foregroundStyle(Theme.text2)
                 VStack(spacing: 12) {
                     TextField("Hub address", text: $url)
                         .textContentType(.URL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -88,14 +88,16 @@ struct SignInView: View {
                 Button(action: go) {
                     HStack { if busy { ProgressView().tint(Theme.tileOnInk) }; Text("Sign in").font(.headline) }
                         .foregroundStyle(Theme.tileOnInk).frame(maxWidth: .infinity, minHeight: 54)
-                        .background(Theme.copper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .background(Theme.blue.opacity(busy || url.count < 10 ? 0.4 : 1), in: Capsule())
                 }
                 .disabled(busy || url.count < 10)
             }
-            .padding(24)
+            .padding(24).padding(.top, 8)
             .frame(maxWidth: 480).frame(maxWidth: .infinity)
+          }
+          .sheetBody()
         }
-        .background(Theme.bg)
+        .background(Theme.blue.ignoresSafeArea())
     }
 
     private func go() {

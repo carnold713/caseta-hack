@@ -1,34 +1,38 @@
 import SwiftUI
 
-/// The Ahead look (web/ui/ahead.css): a dark teal night, copper light.
+/// The look: a bright blue stage with the page on a soft white sheet, white cards, and blue for whatever is on.
 enum Theme {
-    static let bg = Color(hex: 0x101719)
-    static let surface = Color(hex: 0x182225)
-    static let inset = Color(hex: 0x202C2F)
-    static let line = Color(hex: 0x2A3639)
-    static let text1 = Color(hex: 0xEEF2EF)
-    static let text2 = Color(hex: 0xB9C4C1)
-    static let text3 = Color(hex: 0x93A09D)
-    static let text4 = Color(hex: 0x4C5A5D)
-    static let teal = Color(hex: 0x2FA59C)
+    static let blue = Color(hex: 0x0560FD)
+    static let blueDeep = Color(hex: 0x0449C9)
+    static let blueSoft = Color(hex: 0xE5EDFF)
+    static let bg = Color(hex: 0xF4F5F8)          // the sheet
+    static let surface = Color.white              // a card on it
+    static let inset = Color(hex: 0xECEEF3)
+    static let line = Color(hex: 0xE2E5EB)
+    static let text1 = Color(hex: 0x0B0F1A)
+    static let text2 = Color(hex: 0x3F4656)
+    static let text3 = Color(hex: 0x8B92A1)
+    static let text4 = Color(hex: 0xB9BFCA)
+    static let teal = blue
     static let lutron = Color(hex: 0x4C8FE4)
-    static let copper = Color(hex: 0xF4A53C)
-    static let copperHi = Color(hex: 0xFFDB99)
-    static let copperLo = Color(hex: 0xE38E37)
-    static let tileOn = Color(hex: 0xFFE6C4)
-    static let tileOnInk = Color(hex: 0x0A2F33)
-    static let tileOnMeta = Color(hex: 0x8A5A22)
-    static let tide = Color(hex: 0x13302F)
-    static let amber = LinearGradient(colors: [copperHi, copper], startPoint: .leading, endPoint: .trailing)
+    /// the accent, and the colour of anything on
+    static let copper = blue
+    static let copperHi = Color(hex: 0x4D8DFF)
+    static let copperLo = blueDeep
+    static let tileOn = blue
+    static let tileOnInk = Color.white
+    static let tileOnMeta = Color.white.opacity(0.75)
+    static let amber = LinearGradient(colors: [blue, blue], startPoint: .leading, endPoint: .trailing)
 
-    static let cardRadius: CGFloat = 22
-    static let groupRadius: CGFloat = 20
+    static let cardRadius: CGFloat = 24
+    static let groupRadius: CGFloat = 22
+    static let sheetRadius: CGFloat = 36
 
-    /// The colour a light gives off: its own colour, its white, or copper by how bright
+    /// The colour a light gives off: its own colour, its white, or blue
     static func glow(level: Int, kelvin: Int? = nil, hex: String? = nil) -> Color {
         if let hex, let c = Color(hexString: hex) { return c }
         if let k = kelvin { return Color(kelvin: k) }
-        return level > 0 ? copper : .clear
+        return level > 0 ? blue : .clear
     }
 }
 
@@ -59,60 +63,47 @@ extension Color {
     }
 }
 
-// ---------------------------------------------------------------- Materials
-/// Everything is lit from above, like a real panel on a wall: raised things catch light on their top edge and cast a
-/// shadow below; wells are pressed into the surface, dark along their top edge; anything lit glows onto what's around it.
+// ---------------------------------------------------------------- Surfaces
 enum Surface {
-    static let panelTop = Color(hex: 0x1F2B2E)
-    static let panelBottom = Color(hex: 0x162023)
-    static let well = Color(hex: 0x0C1214)
-    static let keyTop = Color(hex: 0x26343A)
-    static let keyBottom = Color(hex: 0x1A2428)
-    static let litTop = Color(hex: 0xFFF3DF)
-    static let litBottom = Color(hex: 0xFFD7A0)
-    static let knobTop = Color(hex: 0xFBFAF6)
-    static let knobBottom = Color(hex: 0xCFD3CF)
-
-    static let panel = LinearGradient(colors: [panelTop, panelBottom], startPoint: .top, endPoint: .bottom)
-    static let key = LinearGradient(colors: [keyTop, keyBottom], startPoint: .top, endPoint: .bottom)
-    static let lit = LinearGradient(colors: [litTop, litBottom], startPoint: .top, endPoint: .bottom)
-    static let copperKey = LinearGradient(colors: [Theme.copperHi, Theme.copper, Theme.copperLo], startPoint: .top, endPoint: .bottom)
-    /// The bright top edge and dark bottom edge of anything raised
-    static let bevel = LinearGradient(stops: [.init(color: .white.opacity(0.16), location: 0), .init(color: .white.opacity(0.03), location: 0.35),
-                                              .init(color: .black.opacity(0.0), location: 0.7), .init(color: .black.opacity(0.4), location: 1)],
-                                      startPoint: .top, endPoint: .bottom)
-    static let litBevel = LinearGradient(colors: [.white.opacity(0.9), .white.opacity(0.1), Theme.copperLo.opacity(0.5)], startPoint: .top, endPoint: .bottom)
-    /// The edge of a well: dark where the lip shades it, catching light at the bottom
-    static let wellEdge = LinearGradient(colors: [.black.opacity(0.55), .black.opacity(0.1), .white.opacity(0.08)], startPoint: .top, endPoint: .bottom)
+    static let well = Theme.inset
+    static let lit = Theme.blue
+    static let copperKey = Theme.blue
 }
 
 extension View {
-    /// A raised panel, lit from above. `pressed` sinks it toward the wall; `glow` is light it gives off.
-    func raised<S: InsettableShape>(_ shape: S, fill: AnyShapeStyle = AnyShapeStyle(Surface.panel), bevel: AnyShapeStyle = AnyShapeStyle(Surface.bevel),
-                                    pressed: Bool = false, depth: CGFloat = 1, glow: Color? = nil) -> some View {
+    /// A white card resting on the sheet
+    func raised<S: InsettableShape>(_ shape: S, fill: AnyShapeStyle = AnyShapeStyle(Theme.surface), pressed: Bool = false, glow: Color? = nil) -> some View {
         background {
-            ZStack {
-                shape.fill(fill)
-                shape.strokeBorder(bevel, lineWidth: 1)
-            }
-            .shadow(color: (glow ?? .black).opacity(glow == nil ? (pressed ? 0.25 : 0.5) : 0.45), radius: pressed ? 2 * depth : 14 * depth, y: glow == nil ? (pressed ? 1 : 8 * depth) : 2)
-            .shadow(color: .black.opacity(pressed ? 0.2 : 0.35), radius: 1, y: pressed ? 0.5 : 1.5)
+            shape.fill(fill)
+                .shadow(color: (glow ?? Color(hex: 0x1B2A4A)).opacity(glow == nil ? (pressed ? 0.03 : 0.07) : 0.3), radius: pressed ? 4 : 14, y: pressed ? 1 : 6)
         }
     }
-    /// A well pressed into the surface
-    func well<S: InsettableShape>(_ shape: S, fill: Color = Surface.well) -> some View {
-        background {
-            ZStack {
-                shape.fill(fill.shadow(.inner(color: .black.opacity(0.75), radius: 5, y: 3)))
-                shape.strokeBorder(Surface.wellEdge, lineWidth: 1)
-            }
-        }
+    /// A soft grey recess
+    func well<S: InsettableShape>(_ shape: S, fill: Color = Theme.inset) -> some View {
+        background { shape.fill(fill) }
     }
     func card(_ radius: CGFloat = Theme.cardRadius, fill: Color? = nil) -> some View {
-        raised(RoundedRectangle(cornerRadius: radius, style: .continuous), fill: fill.map { AnyShapeStyle($0) } ?? AnyShapeStyle(Surface.panel))
+        raised(RoundedRectangle(cornerRadius: radius, style: .continuous), fill: AnyShapeStyle(fill ?? Theme.surface))
+    }
+    /// The page as a white sheet with round shoulders, running to the bottom of the screen
+    func sheetBody() -> some View {
+        let shape = UnevenRoundedRectangle(topLeadingRadius: Theme.sheetRadius, topTrailingRadius: Theme.sheetRadius, style: .continuous)
+        return self
+            .scrollContentBackground(.hidden)
+            .background { shape.fill(Theme.bg).ignoresSafeArea(edges: .bottom) }
+            .mask { shape.ignoresSafeArea(edges: .bottom) }
+    }
+    /// A page opened from another: the sheet under the system's bar, on blue, its title in white
+    func pushedSheet(_ title: String) -> some View {
+        sheetBody()
+            .background(Theme.blue.ignoresSafeArea())
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
     }
     func sectionTitle() -> some View {
-        font(.footnote.weight(.semibold)).textCase(.uppercase).tracking(0.8).foregroundStyle(Theme.text3)
+        font(.title3.weight(.bold)).foregroundStyle(Theme.text1)
     }
 }
 

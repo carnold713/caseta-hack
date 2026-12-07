@@ -9,11 +9,12 @@ struct ScenesView: View {
     private let cols = [GridItem(.adaptive(minimum: 160), spacing: 12)]
 
     var body: some View {
-        ScrollView {
+        VStack(spacing: 0) {
+          BlueHeader(title: "Scenes") {
+              CircleIconButton(symbol: "plus", label: "New scene from now") { newName = ""; naming = true }
+          }
+          ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                PageHeader(title: "Scenes") {
-                    CircleIconButton(symbol: "plus", label: "New scene from now") { newName = ""; naming = true }
-                }
                 let byRoom = Dictionary(grouping: home.scenes) { $0.area ?? "" }
                 let roomIds = home.rooms.map(\.id).filter { byRoom[$0] != nil }
                 if home.scenes.isEmpty && home.lutronScenes.isEmpty {
@@ -33,10 +34,13 @@ struct ScenesView: View {
                     }
                 }
             }
-            .padding(.horizontal, 20).padding(.bottom, 32)
+            .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 40)
+            .frame(maxWidth: 640).frame(maxWidth: .infinity)
+          }
+          .scrollIndicators(.hidden)
+          .sheetBody()
         }
-        .scrollIndicators(.hidden)
-        .background(Theme.bg)
+        .background(Theme.blue.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .alert("New scene", isPresented: $naming) {
             TextField("Name", text: $newName)
@@ -55,7 +59,7 @@ struct ScenesView: View {
             Text(title).sectionTitle()
             LazyVGrid(columns: cols, spacing: 12) {
                 ForEach(scenes) { p in
-                    SceneTile(name: home.sceneShortName(p), sub: "\(p.levels.count) lights", lutron: false, showing: room.map { home.sceneShowing($0) == p.id } ?? false) { home.runScene(p) }
+                    SceneTile(name: home.sceneShortName(p), sub: p.levels.count == 1 ? "1 light" : "\(p.levels.count) lights", lutron: false, showing: room.map { home.sceneShowing($0) == p.id } ?? false) { home.runScene(p) }
                         .contextMenu {
                             Button("Set it", systemImage: "play") { home.runScene(p) }
                             Button(home.isPinned("p:\(p.id)") ? "Unpin from Home" : "Pin to Home", systemImage: "pin") { home.togglePin("p:\(p.id)") }

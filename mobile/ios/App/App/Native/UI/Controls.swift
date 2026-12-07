@@ -1,14 +1,14 @@
 import SwiftUI
 
-/// The dimmer: a glass tube set into the panel with a knob riding in it. The light fills the tube and glows onto the
-/// panel around it; the knob lifts under the finger, clicks at every tenth, bumps at the ends and stretches the tube a
-/// little when pushed past them. Sends as it moves (the store keeps one command in flight and the newest value next).
+/// Brightness. Along a page it is a thick blue bar with a white knob; on a light's own page it is a tall tank that
+/// fills with blue, a round handle riding on the surface. The knob follows the finger, ticks at every tenth, bumps
+/// at the ends, and says the number while it moves. Sends as it moves (the store keeps one command in flight and
+/// the newest value next).
 struct LevelSlider: View {
     var value: Int
-    var height: CGFloat = 56
+    var height: CGFloat = 60
     var vertical = false
-    var tint: AnyShapeStyle = AnyShapeStyle(Theme.amber)
-    var glow: Color = Theme.copper
+    var tint: Color = Theme.blue
     var onBegin: () -> Void = {}
     var onChange: (Int) -> Void
     var onEnd: (Int) -> Void = { _ in }
@@ -16,99 +16,38 @@ struct LevelSlider: View {
     @State private var drag: Int?
     @State private var startValue = 0
     @State private var lastTick = -1
-    @State private var stretch: CGFloat = 0
-
-    private let pad: CGFloat = 5
 
     var body: some View {
         GeometryReader { g in
             let shown = drag ?? value
             let lifted = drag != nil
-            let along = vertical ? g.size.height : g.size.width
-            let across = vertical ? g.size.width : g.size.height
-            let inner = along - pad * 2
-            let knob = vertical ? CGFloat(14) : across - pad * 2
-            let run = inner - knob
-            let fill = knob + run * CGFloat(shown) / 100
-            let radius = vertical ? CGFloat(30) : across / 2
-            let tube = RoundedRectangle(cornerRadius: radius, style: .continuous)
-            let lightShape = RoundedRectangle(cornerRadius: radius - pad, style: .continuous)
-
-            ZStack(alignment: vertical ? .bottom : .leading) {
-                // the detents, tiny marks along the groove
-                if !vertical {
-                    HStack(spacing: 0) {
-                        ForEach(0..<11) { i in
-                            Circle().fill(.white.opacity(i == 0 || i == 10 ? 0 : 0.14)).frame(width: 3, height: 3)
-                            if i < 10 { Spacer(minLength: 0) }
-                        }
-                    }
-                    .padding(.horizontal, pad + knob / 2 - 1.5)
-                }
-                // the light in the tube, glowing out onto the panel by how bright it is
-                lightShape.fill(tint)
-                    .overlay(alignment: .top) {
-                        // the curve of the glass
-                        lightShape.fill(LinearGradient(colors: [.white.opacity(0.5), .white.opacity(0)], startPoint: .top, endPoint: .center))
-                            .padding(.horizontal, vertical ? 6 : 10).padding(.top, 2).frame(height: vertical ? nil : (across - pad * 2) * 0.55)
-                            .blendMode(.plusLighter).opacity(0.55)
-                    }
-                    .frame(width: vertical ? nil : fill, height: vertical ? fill : nil)
-                    .shadow(color: glow.opacity(0.15 + Double(shown) / 100 * 0.45), radius: 6 + CGFloat(shown) / 100 * 14)
-                    .opacity(shown > 0 ? 1 : 0)
-                    .padding(pad)
-                // the knob
-                Group {
-                    if vertical {
-                        Capsule().fill(LinearGradient(colors: [Surface.knobTop, Surface.knobBottom], startPoint: .top, endPoint: .bottom))
-                            .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white, .black.opacity(0.25)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
-                            .frame(width: min(56, across - 36), height: knob)
-                            .frame(maxWidth: .infinity)
-                            .offset(y: -(pad + fill - knob))
-                    } else {
-                        KnobView(size: knob, lifted: lifted)
-                            .offset(x: pad + fill - knob)
-                    }
-                }
-                .shadow(color: .black.opacity(lifted ? 0.45 : 0.3), radius: lifted ? 10 : 3, y: lifted ? 7 : 2)
-                .scaleEffect(lifted ? 1.07 : 1)
-                // how bright, said above the knob while it moves
-                if lifted && !vertical {
-                    Text("\(shown)%").font(.footnote.weight(.bold)).monospacedDigit().foregroundStyle(Theme.tileOnInk)
-                        .padding(.horizontal, 9).padding(.vertical, 5)
-                        .background(Capsule().fill(Surface.lit).shadow(color: .black.opacity(0.4), radius: 6, y: 3))
-                        .fixedSize()
-                        .frame(width: knob)
-                        .offset(x: pad + fill - knob, y: -across * 0.95)
-                        .transition(.scale(scale: 0.6, anchor: .bottom).combined(with: .opacity))
-                }
+            Group {
+                if vertical { tank(g.size, shown: shown, lifted: lifted) } else { bar(g.size, shown: shown, lifted: lifted) }
             }
-            .frame(width: g.size.width, height: g.size.height, alignment: vertical ? .bottom : .leading)
-            .well(tube)
-            // pushed past an end, the tube gives a little and springs back
-            .scaleEffect(x: vertical ? 1 : 1 + abs(stretch) / along, y: vertical ? 1 + abs(stretch) / along : 1,
-                         anchor: vertical ? (stretch > 0 ? .bottom : .top) : (stretch > 0 ? .leading : .trailing))
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: lifted)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { v in
                         if drag == nil { startValue = value; onBegin(); lastTick = value / 10; Haptics.play("light") }
-                        // along the bottom the knob goes where the finger is; the tall bar moves by how far the finger
-                        // travels, as Control Center's does, so a touch never jumps the light
-                        let pos = vertical ? CGFloat(startValue) / 100 * run - v.translation.height : v.location.x - pad - knob / 2
-                        let over = pos < 0 ? pos : pos > run ? pos - run : 0
-                        stretch = (over == 0 ? 0 : (over > 0 ? 1 : -1) * 14 * (1 - 1 / (abs(over) / 60 + 1)))
-                        let n = Int(max(0, min(100, pos / max(1, run) * 100)).rounded())
-                        if n / 10 != lastTick {
-                            lastTick = n / 10
-                            Haptics.play(n == 0 || n == 100 ? "medium" : "selection")
+                        // the bar goes where the finger is; the tank moves by how far the finger travels, so a touch
+                        // never jumps the light
+                        var raw: Double
+                        if vertical {
+                            let run: CGFloat = max(1, g.size.height - 56)
+                            raw = Double(startValue) - Double(v.translation.height / run) * 100
+                        } else {
+                            let knob: CGFloat = g.size.height - 10
+                            let run: CGFloat = max(1, g.size.width - 10 - knob)
+                            let x: CGFloat = v.location.x - 5 - knob / 2
+                            raw = Double(x / run) * 100
                         }
+                        let n = Int(max(0, min(100, raw)).rounded())
+                        if n / 10 != lastTick { lastTick = n / 10; Haptics.play(n == 0 || n == 100 ? "medium" : "selection") }
                         if n != drag { drag = n; onChange(n) }
                     }
                     .onEnded { _ in
                         let n = drag ?? value
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.55)) { stretch = 0 }
                         withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { drag = nil }
                         onEnd(n)
                     }
@@ -123,53 +62,107 @@ struct LevelSlider: View {
             onChange(n); onEnd(n)
         }
     }
-}
 
-/// A turned metal-and-porcelain knob with grip lines cut into it
-struct KnobView: View {
-    let size: CGFloat
-    var lifted = false
-    var body: some View {
-        ZStack {
-            Circle().fill(LinearGradient(colors: [Surface.knobTop, Surface.knobBottom], startPoint: .top, endPoint: .bottom))
-            Circle().fill(RadialGradient(colors: [.white.opacity(0.9), .white.opacity(0)], center: UnitPoint(x: 0.4, y: 0.25), startRadius: 0, endRadius: size * 0.45))
-                .blendMode(.plusLighter).opacity(0.5)
-            Circle().strokeBorder(LinearGradient(colors: [.white, .black.opacity(0.22)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
-            HStack(spacing: size * 0.08) {
-                ForEach(0..<3) { _ in
-                    Capsule().fill(Color.black.opacity(0.16)).frame(width: 1.5, height: size * 0.3)
-                        .overlay(Capsule().fill(.white.opacity(0.9)).frame(width: 1).offset(x: 1.2))
-                }
+    private func bar(_ size: CGSize, shown: Int, lifted: Bool) -> some View {
+        let pad: CGFloat = 5
+        let knob = size.height - pad * 2
+        let fill = knob + (size.width - pad * 2 - knob) * CGFloat(shown) / 100
+        return ZStack(alignment: .leading) {
+            Capsule().fill(Theme.inset)
+            Capsule().fill(tint).frame(width: fill + pad * 2).opacity(shown > 0 ? 1 : 0)
+            HStack {
+                Image(systemName: "sun.min.fill").foregroundStyle(shown > 14 ? Color.white.opacity(0.9) : Theme.text3)
+                Spacer()
+                Image(systemName: "sun.max.fill").foregroundStyle(shown > 92 ? Color.white.opacity(0.9) : Theme.text4)
+            }
+            .font(.system(size: 16, weight: .semibold)).padding(.horizontal, 20).allowsHitTesting(false)
+            Circle().fill(.white)
+                .shadow(color: Color(hex: 0x0B1E4A).opacity(lifted ? 0.3 : 0.18), radius: lifted ? 10 : 4, y: lifted ? 5 : 2)
+                .frame(width: knob, height: knob)
+                .scaleEffect(lifted ? 1.08 : 1)
+                .offset(x: pad + fill - knob)
+            if lifted {
+                Text("\(shown)%").font(.footnote.weight(.bold)).monospacedDigit().foregroundStyle(.white)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(Capsule().fill(Theme.text1))
+                    .fixedSize().frame(width: knob)
+                    .offset(x: pad + fill - knob, y: -size.height * 0.95)
+                    .transition(.scale(scale: 0.6, anchor: .bottom).combined(with: .opacity))
             }
         }
-        .frame(width: size, height: size)
+    }
+
+    private func tank(_ size: CGSize, shown: Int, lifted: Bool) -> some View {
+        let r: CGFloat = 22                                   // the handle
+        let run = size.height - 56
+        let surface = size.height - 28 - run * CGFloat(shown) / 100   // where the blue's surface sits, from the top
+        let shape = RoundedRectangle(cornerRadius: 40, style: .continuous)
+        return ZStack(alignment: .top) {
+            shape.fill(Theme.surface)
+            TankFill(surface: surface, notch: r + 8)
+                .fill(shown > 0 ? tint : Theme.inset)
+                .animation(.spring(response: 0.35, dampingFraction: 0.8), value: shown > 0)
+            ZStack {
+                Circle().fill(shown > 0 ? tint : Theme.text3)
+                VStack(spacing: 3) {
+                    Image(systemName: "arrowtriangle.up.fill")
+                    Image(systemName: "arrowtriangle.down.fill")
+                }
+                .font(.system(size: 7, weight: .bold)).foregroundStyle(.white)
+            }
+            .frame(width: r * 2, height: r * 2)
+            .shadow(color: Color(hex: 0x0B1E4A).opacity(lifted ? 0.3 : 0.12), radius: lifted ? 10 : 4, y: lifted ? 5 : 2)
+            .scaleEffect(lifted ? 1.12 : 1)
+            .offset(y: surface - r)
+        }
+        .clipShape(shape)
+        .background(shape.fill(Theme.surface).shadow(color: Color(hex: 0x1B2A4A).opacity(0.1), radius: 24, y: 12))
     }
 }
 
-/// A key on the panel: raised and lit from above, it sinks and shades as it's pressed, and lights up when on.
+/// The blue in the tank: level across, dipping in a soft cup under the handle
+struct TankFill: Shape {
+    var surface: CGFloat
+    var notch: CGFloat
+    var animatableData: CGFloat { get { surface } set { surface = newValue } }
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let cx = rect.midX, y = surface, n = notch, lip: CGFloat = 12
+        p.move(to: CGPoint(x: rect.minX, y: y))
+        p.addLine(to: CGPoint(x: cx - n - lip, y: y))
+        p.addQuadCurve(to: CGPoint(x: cx - n, y: y + lip * 0.7), control: CGPoint(x: cx - n, y: y))
+        p.addArc(center: CGPoint(x: cx, y: y + lip * 0.7), radius: n, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: true)
+        p.addQuadCurve(to: CGPoint(x: cx + n + lip, y: y), control: CGPoint(x: cx + n, y: y))
+        p.addLine(to: CGPoint(x: rect.maxX, y: y))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// A white key that turns blue when it is on. It dips under the finger with a soft tap.
 struct KeyStyle<S: InsettableShape>: ButtonStyle {
     var shape: S
     var lit = false
-    var litFill: AnyShapeStyle = AnyShapeStyle(Surface.lit)
-    var glow: Color? = Theme.copper
+    var litFill: AnyShapeStyle = AnyShapeStyle(Theme.blue)
+    var glow: Color? = Theme.blue
     var depth: CGFloat = 1
+    var flat = false
 
     func makeBody(configuration: Configuration) -> some View {
         let p = configuration.isPressed
         configuration.label
-            .raised(shape, fill: lit ? litFill : AnyShapeStyle(Surface.key), bevel: lit ? AnyShapeStyle(Surface.litBevel) : AnyShapeStyle(Surface.bevel),
-                    pressed: p, depth: depth, glow: lit ? glow : nil)
-            .overlay { shape.fill(Color.black.opacity(p ? 0.1 : 0)).allowsHitTesting(false) }
+            .raised(shape, fill: lit ? litFill : AnyShapeStyle(flat ? Theme.inset : Theme.surface), pressed: p || flat, glow: lit ? glow : nil)
             .contentShape(shape)
-            .scaleEffect(p ? 0.965 : 1)
-            .offset(y: p ? 1.5 : 0)
-            .animation(.spring(response: 0.2, dampingFraction: 0.65), value: p)
-            .animation(.spring(response: 0.4, dampingFraction: 0.7), value: lit)
+            .scaleEffect(p ? 0.96 : 1)
+            .animation(.spring(response: 0.22, dampingFraction: 0.65), value: p)
+            .animation(.spring(response: 0.35, dampingFraction: 0.75), value: lit)
             .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.45), trigger: p) { _, now in now }
     }
 }
 
-/// A round power key: dark with the symbol cut into it when off, copper and glowing when on
+/// A round power button: blue when on
 struct PowerButton: View {
     var on: Bool
     var size: CGFloat = 44
@@ -178,16 +171,32 @@ struct PowerButton: View {
         Button(action: action) {
             Image(systemName: "power")
                 .font(.system(size: size * 0.38, weight: .bold))
-                .foregroundStyle(on ? Theme.tileOnInk : Theme.text3)
-                .shadow(color: on ? .white.opacity(0.45) : .black.opacity(0.7), radius: 0, y: on ? 1 : -1)
+                .foregroundStyle(on ? Color.white : Theme.text3)
                 .frame(width: size, height: size)
         }
-        .buttonStyle(KeyStyle(shape: Circle(), lit: on, litFill: AnyShapeStyle(Surface.copperKey), glow: Theme.copper, depth: 0.6))
+        .buttonStyle(KeyStyle(shape: Circle(), lit: on, flat: true))
         .accessibilityLabel(on ? "Turn off" : "Turn on")
     }
 }
 
-/// A light, fan or shade as a tile: tap toggles, the rest opens its page.
+/// The power button in a blue header: white when on, a faint ring when off
+struct HeaderPower: View {
+    var on: Bool
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "power").font(.system(size: 17, weight: .bold))
+                .foregroundStyle(on ? Theme.blue : .white)
+                .frame(width: 44, height: 44)
+                .background(on ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color.white.opacity(0.18)), in: Circle())
+        }
+        .buttonStyle(Pressable())
+        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: on)
+        .accessibilityLabel(on ? "Turn off" : "Turn on")
+    }
+}
+
+/// A light, fan or shade as a tile. The tile turns it on and off; its arrow opens its own page.
 struct DeviceTile: View {
     @Environment(HomeStore.self) private var home
     @Environment(Router.self) private var router
@@ -196,40 +205,49 @@ struct DeviceTile: View {
     var body: some View {
         let on = home.isOn(device.id)
         let st = home.states[device.id]
-        Button { router.open(.light(device.id)) } label: {
+        Button { home.toggleLight(device.id) } label: {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top) {
                     ArtImage(name: device.art(kind: home.lightKind(device.id)))
-                        .foregroundStyle(on ? Theme.tileOnInk : Theme.text2)
-                        .frame(width: 34, height: 34)
-                        .background { Circle().fill(Theme.glow(level: 100, kelvin: st?.kelvin, hex: st?.hex).opacity(on ? 0.55 : 0)).blur(radius: 14).scaleEffect(1.6) }
-                        // the bulb jumps a little as it comes on
+                        .foregroundStyle(on ? Color.white : Theme.text2)
+                        .frame(width: 26, height: 26)
+                        .frame(width: 44, height: 44)
+                        .background(on ? Color.white.opacity(0.18) : Theme.inset, in: Circle())
                         .keyframeAnimator(initialValue: 1.0, trigger: on) { v, k in v.scaleEffect(k) } keyframes: { _ in
-                            SpringKeyframe(on ? 1.22 : 0.88, duration: 0.14)
+                            SpringKeyframe(on ? 1.18 : 0.9, duration: 0.14)
                             SpringKeyframe(1.0, duration: 0.4, spring: .bouncy)
                         }
                     Spacer()
-                    PowerButton(on: on, size: 36) { home.toggleLight(device.id) }
-                        .accessibilityLabel(on ? "Turn \(device.name) off" : "Turn \(device.name) on")
+                    Button { router.open(.light(device.id)) } label: {
+                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(on ? Color.white : Theme.text3)
+                            .frame(width: 36, height: 36)
+                            .background(on ? Color.white.opacity(0.18) : Theme.inset, in: Circle())
+                            .frame(width: 44, height: 44, alignment: .topTrailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(device.name) controls")
                 }
                 Spacer(minLength: 0)
-                Text(device.name).font(.subheadline.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading)
-                    .foregroundStyle(on ? Theme.tileOnInk : Theme.text1)
-                HStack(spacing: 4) {
-                    if let hex = st?.hex, on, let c = Color(hexString: hex) { Circle().fill(c).frame(width: 8, height: 8) }
+                Text(device.name).font(.subheadline.weight(.bold)).lineLimit(2).multilineTextAlignment(.leading)
+                    .foregroundStyle(on ? Color.white : Theme.text1)
+                HStack(spacing: 5) {
+                    if let hex = st?.hex, on, let c = Color(hexString: hex) { Circle().fill(c).frame(width: 9, height: 9).overlay(Circle().strokeBorder(.white, lineWidth: 1)) }
                     Text(sub).font(.caption).foregroundStyle(on ? Theme.tileOnMeta : Theme.text3)
-                    if home.timerOn(device: device.id) != nil { Image(systemName: "timer").font(.caption2).foregroundStyle(on ? Theme.tileOnMeta : Theme.copper) }
+                        .contentTransition(.numericText())
+                    if home.timerOn(device: device.id) != nil { Image(systemName: "timer").font(.caption2).foregroundStyle(on ? Theme.tileOnMeta : Theme.blue) }
                 }
             }
             .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 128, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 132, alignment: .leading)
         }
-        .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 22, style: .continuous), lit: on,
-                              glow: Theme.glow(level: max(1, home.level(device.id)), kelvin: st?.kelvin, hex: st?.hex)))
+        .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 24, style: .continuous), lit: on))
         .contextMenu {
-            Button(home.isPinned("d:\(device.id)") ? "Unpin from Home" : "Pin to Home", systemImage: "pin") { home.togglePin("d:\(device.id)") }
-            Button(on ? "Turn off" : "Turn on", systemImage: "power") { home.toggleLight(device.id) }
+            Button("Controls", systemImage: "slider.horizontal.3") { router.open(.light(device.id)) }
+            Button(home.isPinned("d:\(device.id)") ? "Remove from favourites" : "Add to favourites", systemImage: "star") { home.togglePin("d:\(device.id)") }
         }
+        .accessibilityLabel("\(device.name), \(sub)")
     }
 
     private var sub: String {
@@ -242,73 +260,40 @@ struct DeviceTile: View {
     }
 }
 
-/// A room as a card: its drawing lit by its own lights, the name, what is on, and its power button.
+/// A room as a row: its drawing, its name, what is on, and its power button. The row opens the room.
 struct RoomCard: View {
     @Environment(HomeStore.self) private var home
-    @Environment(Router.self) private var router
     let room: Room
-    var compact = false
+    var action: () -> Void
 
     var body: some View {
         let on = home.roomOnCount(room.id) > 0
-        let lvl = home.roomLevel(room.id)
-        Button { router.open(.room(room.id)) } label: {
-            ZStack(alignment: .bottomLeading) {
-                RoomBackdrop(room: room, on: on, level: lvl)
-                HStack(alignment: .bottom) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(room.name).font(compact ? .headline : .title3.weight(.semibold)).foregroundStyle(Theme.text1).lineLimit(1)
-                        Text(home.roomSummary(room.id)).font(.footnote).foregroundStyle(on ? Theme.copperHi : Theme.text3)
-                    }
-                    Spacer()
-                    if !home.roomLights(room.id).isEmpty {
-                        PowerButton(on: on, size: compact ? 38 : 44) { home.toggleRoom(room.id) }
-                    }
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Group {
+                    if let art = Art.forRoom(room.name) { ArtImage(name: art) } else { Image(systemName: "square.split.bottomrightquarter").resizable().scaledToFit() }
                 }
-                .padding(compact ? 14 : 18)
+                .foregroundStyle(on ? Theme.blue : Theme.text3)
+                .frame(width: 26, height: 26)
+                .frame(width: 48, height: 48)
+                .background(on ? Theme.blueSoft : Theme.inset, in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(room.name).font(.body.weight(.bold)).foregroundStyle(Theme.text1).lineLimit(1)
+                    Text(home.roomSummary(room.id)).font(.footnote).foregroundStyle(on ? Theme.blue : Theme.text3)
+                        .contentTransition(.numericText())
+                }
+                Spacer(minLength: 8)
+                if !home.roomLights(room.id).isEmpty {
+                    PowerButton(on: on, size: 44) { home.toggleRoom(room.id) }
+                }
             }
-            .frame(height: compact ? 132 : 168)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Surface.bevel, lineWidth: 1))
-            .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.surface)
-                .shadow(color: on ? Theme.copper.opacity(0.12 + Double(lvl) / 600) : .black.opacity(0.5), radius: on ? 20 : 14, y: on ? 4 : 8))
-            .animation(.easeInOut(duration: 0.45), value: on)
+            .padding(12)
         }
-        .buttonStyle(Pressable())
+        .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 24, style: .continuous)))
         .contextMenu {
-            Button(home.isPinned("a:\(room.id)") ? "Unpin from Home" : "Pin to Home", systemImage: "pin") { home.togglePin("a:\(room.id)") }
             Button("Turn on", systemImage: "lightbulb") { home.roomPower(room.id, on: true) }
             Button("Turn off", systemImage: "lightbulb.slash") { home.roomPower(room.id, on: false) }
         }
-    }
-}
-
-/// A room's picture: its photograph when it has one, else its drawing, with the room's light glowing from the top.
-struct RoomBackdrop: View {
-    @Environment(HomeStore.self) private var home
-    let room: Room
-    let on: Bool
-    let level: Int
-
-    var body: some View {
-        ZStack {
-            Theme.surface
-            if let url = home.roomPhotoURL(room.id) {
-                AsyncImage(url: url) { img in img.resizable().scaledToFill() } placeholder: { Color.clear }
-                    .saturation(on ? 1 : 0.2).brightness(on ? 0 : -0.25)
-                LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .center, endPoint: .bottom)
-            } else {
-                RadialGradient(colors: [Theme.copper.opacity(on ? 0.18 + Double(level) / 260 : 0), .clear], center: .topTrailing, startRadius: 4, endRadius: 260)
-                if let art = Art.forRoom(room.name) {
-                    ArtImage(name: art)
-                        .foregroundStyle(on ? Theme.copperHi.opacity(0.9) : Theme.text4)
-                        .frame(width: 88, height: 88)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                        .padding(18)
-                }
-            }
-        }
-        .animation(.easeInOut(duration: 0.4), value: on)
     }
 }
 
@@ -321,30 +306,29 @@ struct SceneChip: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: lutron ? "sparkles" : "wand.and.stars").font(.footnote.weight(.semibold))
-                    .foregroundStyle(showing ? Theme.tileOnInk : (lutron ? Theme.lutron : Theme.copper))
+                    .foregroundStyle(showing ? Color.white : Theme.blue)
                 Text(name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    .foregroundStyle(showing ? Theme.tileOnInk : Theme.text1)
+                    .foregroundStyle(showing ? Color.white : Theme.text1)
             }
-            .padding(.horizontal, 16).frame(height: 44)
+            .padding(.horizontal, 18).frame(height: 48)
         }
-        .buttonStyle(KeyStyle(shape: Capsule(), lit: showing, depth: 0.6))
+        .buttonStyle(KeyStyle(shape: Capsule(), lit: showing))
     }
 }
 
-/// For things that draw their own surface: they sink a little under the finger and spring back.
+/// For things that draw their own surface: they dip a little under the finger and spring back.
 struct Pressable: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let p = configuration.isPressed
         configuration.label
-            .scaleEffect(p ? 0.97 : 1)
-            .offset(y: p ? 1.5 : 0)
-            .brightness(p ? -0.03 : 0)
+            .scaleEffect(p ? 0.96 : 1)
+            .opacity(p ? 0.85 : 1)
             .animation(.spring(response: 0.22, dampingFraction: 0.65), value: p)
             .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.4), trigger: p) { _, now in now }
     }
 }
 
-/// A big labelled button (All off, All on)
+/// A wide labelled button, like the pills along the bottom of a page
 struct PillButton: View {
     let title: String
     let symbol: String
@@ -352,70 +336,71 @@ struct PillButton: View {
     var action: () -> Void
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(prominent ? Theme.tileOnInk : Theme.text1)
-                .frame(maxWidth: .infinity, minHeight: 52)
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.subheadline.weight(.semibold))
+                Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(prominent ? Color.white : Theme.text1)
+            .frame(maxWidth: .infinity, minHeight: 54)
         }
-        .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), lit: prominent, litFill: AnyShapeStyle(Surface.copperKey), depth: 0.7))
+        .buttonStyle(KeyStyle(shape: Capsule(), lit: prominent))
     }
 }
 
 /// The dot that says whether the house is answering
 struct ConnDot: View {
     @Environment(HomeStore.self) private var home
+    var onBlue = false
     var body: some View {
         let (color, label): (Color, String) = {
             switch home.conn {
-            case .ok: return (Theme.teal, "Connected")
-            case .connecting: return (Theme.text3, "Connecting")
-            case .reconnecting: return (Theme.text3, "Reconnecting")
-            case .off: return (.red, "Offline")
+            case .ok: return (Color(hex: 0x3DDC97), "Connected")
+            case .connecting: return (onBlue ? Color.white.opacity(0.5) : Theme.text3, "Connecting")
+            case .reconnecting: return (onBlue ? Color.white.opacity(0.5) : Theme.text3, "Reconnecting")
+            case .off: return (Color(hex: 0xFF5A5F), "Offline")
             }
         }()
         HStack(spacing: 6) {
-            // a little LED: a lit lens with its own glow
-            Circle().fill(RadialGradient(colors: [.white.opacity(0.85), color], center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0, endRadius: 5))
-                .frame(width: 8, height: 8)
-                .shadow(color: color.opacity(0.9), radius: 4)
-            if home.conn != .ok { Text(label).font(.caption).foregroundStyle(Theme.text3) }
+            Circle().fill(color).frame(width: 8, height: 8)
+            if home.conn != .ok { Text(label).font(.caption.weight(.medium)).foregroundStyle(onBlue ? Color.white.opacity(0.8) : Theme.text3) }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(label)
     }
 }
 
-/// A page's heading, large, with optional trailing content
-struct PageHeader<Trailing: View>: View {
+/// The top of a main page, on the blue: a small line, the title large, and its buttons
+struct BlueHeader<Trailing: View>: View {
     let title: String
     var eyebrow: String? = nil
     @ViewBuilder var trailing: () -> Trailing
     var body: some View {
         HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 4) {
-                if let eyebrow { Text(eyebrow).font(.subheadline).foregroundStyle(Theme.text3) }
-                Text(title).font(.system(size: 34, weight: .bold)).foregroundStyle(Theme.text1).lineLimit(1).minimumScaleFactor(0.7)
+                if let eyebrow { Text(eyebrow).font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.75)) }
+                Text(title).font(.system(size: 34, weight: .bold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
             }
             Spacer()
             trailing()
         }
-        .padding(.top, 8)
+        .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 22)
     }
 }
-extension PageHeader where Trailing == EmptyView {
+extension BlueHeader where Trailing == EmptyView {
     init(title: String, eyebrow: String? = nil) { self.title = title; self.eyebrow = eyebrow; self.trailing = { EmptyView() } }
 }
 
+/// A round button on the blue
 struct CircleIconButton: View {
     let symbol: String
     var label: String
     var action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.text1)
-                .frame(width: 48, height: 48)
+            Image(systemName: symbol).font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
+                .frame(width: 44, height: 44).background(.white.opacity(0.18), in: Circle())
         }
-        .buttonStyle(KeyStyle(shape: Circle(), depth: 0.6))
+        .buttonStyle(Pressable())
         .accessibilityLabel(label)
     }
 }
@@ -429,12 +414,12 @@ struct Row<Trailing: View>: View {
     var body: some View {
         HStack(spacing: 14) {
             if let symbol {
-                Image(systemName: symbol).font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.text2)
-                    .frame(width: 36, height: 36).well(Circle(), fill: Theme.inset)
+                Image(systemName: symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.blue)
+                    .frame(width: 40, height: 40).background(Theme.blueSoft, in: Circle())
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body).foregroundStyle(Theme.text1)
-                if let sub { Text(sub).font(.footnote).foregroundStyle(Theme.text3).lineLimit(3) }
+                Text(title).font(.body.weight(.semibold)).foregroundStyle(Theme.text1)
+                if let sub { Text(sub).font(.footnote).foregroundStyle(Theme.text3).lineLimit(3).multilineTextAlignment(.leading) }
             }
             Spacer(minLength: 8)
             trailing()
@@ -447,7 +432,7 @@ extension Row where Trailing == EmptyView {
     init(symbol: String?, title: String, sub: String? = nil) { self.symbol = symbol; self.title = title; self.sub = sub; self.trailing = { EmptyView() } }
 }
 
-struct Chevron: View { var body: some View { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.text4) } }
+struct Chevron: View { var body: some View { Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(Theme.text4) } }
 
 /// A grouped card of rows with hairlines between them
 struct CardGroup<Content: View>: View {
@@ -458,10 +443,4 @@ struct CardGroup<Content: View>: View {
     }
 }
 
-/// A seam between rows: a dark cut with light catching its lower edge
-struct Hairline: View {
-    var body: some View {
-        VStack(spacing: 0) { Rectangle().fill(Color.black.opacity(0.35)).frame(height: 1); Rectangle().fill(Color.white.opacity(0.05)).frame(height: 1) }
-            .padding(.leading, 66)
-    }
-}
+struct Hairline: View { var body: some View { Rectangle().fill(Theme.line).frame(height: 1).padding(.leading, 70) } }

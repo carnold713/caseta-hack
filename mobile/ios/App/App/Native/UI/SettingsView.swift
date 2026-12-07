@@ -8,6 +8,8 @@ struct SettingsView: View {
     @State private var confirmSignOut = false
 
     var body: some View {
+      VStack(spacing: 0) {
+        BlueHeader(title: "Settings")
         Form {
             Section {
                 LabeledContent("Name") { TextField("Home", text: $homeName).multilineTextAlignment(.trailing).onSubmit { home.setSetting("home_name", .s(homeName)) } }
@@ -28,9 +30,10 @@ struct SettingsView: View {
             } header: { Text("Lights") }
 
             Section {
-                Button { router.nightstand = true } label: { Label("Nightstand", systemImage: "moon.stars") }
+                NavigationLink(value: Dest.remotes) { Label("Remotes", systemImage: "av.remote") }
                 NavigationLink(value: Dest.devices) { Label("Devices", systemImage: "lightbulb.2") }
                 NavigationLink(value: Dest.activity) { Label("Activity", systemImage: "list.bullet.rectangle") }
+                Button { router.nightstand = true } label: { Label("Nightstand", systemImage: "moon.stars") }
             }
 
             Section {
@@ -45,9 +48,10 @@ struct SettingsView: View {
                 Text("Caseta \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(Theme.bg)
-        .navigationTitle("Settings")
+        .sheetBody()
+      }
+        .background(Theme.blue.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
         .onAppear { homeName = home.homeName }
         .confirmationDialog("Sign out of your hub?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { home.signOut() }
@@ -93,9 +97,7 @@ struct DevicesView: View {
                 }
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(Theme.bg)
-        .navigationTitle("Devices")
+        .pushedSheet("Devices")
     }
 }
 
@@ -110,8 +112,8 @@ struct WebPage: UIViewRepresentable {
         }
         let v = WKWebView(frame: .zero, configuration: cfg)
         v.isOpaque = false
-        v.backgroundColor = UIColor(Theme.bg)
-        v.scrollView.backgroundColor = UIColor(Theme.bg)
+        v.backgroundColor = UIColor(Color(hex: 0x101719))
+        v.scrollView.backgroundColor = UIColor(Color(hex: 0x101719))
         if let base = HubStore.url, let u = URL(string: base + "/#" + route) { v.load(URLRequest(url: u)) }
         return v
     }

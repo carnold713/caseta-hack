@@ -14,7 +14,7 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            Theme.bg.ignoresSafeArea()
+            Theme.blue.ignoresSafeArea()
             if home.signedIn {
                 Shell()
             } else {
@@ -24,8 +24,8 @@ struct RootView: View {
         .background(PostureProbe(posture: posture).ignoresSafeArea())
         .environment(router)
         .environment(posture)
-        .preferredColorScheme(.dark)
-        .tint(Theme.copper)
+        .preferredColorScheme(.light)
+        .tint(Theme.blue)
         .onChange(of: phase) { _, p in if p == .active { home.wake() } }
         .onReceive(NotificationCenter.default.publisher(for: .casetaOpenRoute)) { n in
             if let r = n.object as? String { router.openRoute(r) }
@@ -100,7 +100,7 @@ struct SectionTabs<Content: View>: View {
         TabView(selection: Binding(get: { router.section.isTab ? router.section : .home }, set: { router.go($0) })) {
             ForEach(AppSection.tabs) { s in
                 Tab(s.title, systemImage: s.symbol, value: s) {
-                    if router.section == s || (!router.section.isTab && s == .home) { content(s) } else { Theme.bg }
+                    if router.section == s || (!router.section.isTab && s == .home) { content(s) } else { Theme.blue.ignoresSafeArea() }
                 }
             }
         }
@@ -126,7 +126,7 @@ struct SectionRoot: View {
     var body: some View {
         switch section {
         case .home: HomeView()
-        case .rooms: RoomsView()
+        case .rooms: HomeView()
         case .scenes: ScenesView()
         case .remotes: RemotesView()
         case .routines: RoutinesView()
@@ -143,11 +143,12 @@ struct DestView: View {
         case .room(let id): RoomView(roomId: id)
         case .light(let id): LightView(deviceId: id)
         case .scenes: ScenesView()
+        case .remotes: RemotesView()
         case .remote(let id): RemoteView(remoteId: id)
         case .routine(let id): RoutineView(routineId: id)
         case .activity: ActivityView()
         case .devices: DevicesView()
-        case .web(let route, let title): WebPage(route: route, title: title).ignoresSafeArea(edges: .bottom).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        case .web(let route, let title): WebPage(route: route, title: title).pushedSheet(title)
         }
     }
 }
@@ -168,7 +169,7 @@ struct BookLayout: View {
             HStack(spacing: 0) {
                 SectionStack(section: router.section)
                     .frame(width: leftW)
-                Rectangle().fill(Theme.line).frame(width: gap)
+                Rectangle().fill(Theme.blueDeep).frame(width: gap)
                 NavigationStack(path: $router.detail) {
                     DetailPlaceholder()
                         .navigationDestination(for: Dest.self) { DestView(dest: $0) }
@@ -185,18 +186,9 @@ struct DetailPlaceholder: View {
     var body: some View {
         // with nothing opened yet, the other page is what the section leads to: the rooms beside Home, the house beside
         // everything else
-        ScrollView {
-            if router.section == .home {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Rooms").font(.title2.weight(.bold)).foregroundStyle(Theme.text1)
-                    ForEach(home.rooms) { RoomCard(room: $0, compact: true) }
-                }
-                .padding(20)
-            } else {
-                HouseStage(compact: false).padding(20)
-            }
-        }
-            .background(Theme.bg)
+        // with nothing opened yet, the other page is the house at a glance
+        LaptopDisplay()
+            .ignoresSafeArea()
             .toolbar(.hidden, for: .navigationBar)
     }
 }
@@ -229,9 +221,9 @@ struct ErrorBanner: View {
     var body: some View {
         if let e = home.lastError {
             Text(e)
-                .font(.subheadline.weight(.medium)).foregroundStyle(Theme.text1)
+                .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                 .padding(.horizontal, 16).padding(.vertical, 12)
-                .background(.red.opacity(0.85), in: Capsule())
+                .background(Color(hex: 0xFF5A5F), in: Capsule())
                 .padding(.top, 8)
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .task(id: e) { try? await Task.sleep(for: .seconds(4)); withAnimation { home.clearError() } }

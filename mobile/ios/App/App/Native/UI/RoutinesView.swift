@@ -6,17 +6,18 @@ struct RoutinesView: View {
     @Environment(Router.self) private var router
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                PageHeader(title: "Routines") {
-                    CircleIconButton(symbol: "plus", label: "New routine") {
-                        let id = HomeStore.uid()
-                        home.addRoutine(["id": .s(id), "name": "Evening", "enabled": true, "at": ["type": "sunset", "offset_min": 0],
-                                         "days": [0, 1, 2, 3, 4, 5, 6], "actions": [["type": "level", "target": "h:all", "level": "on"]]])
-                        router.open(.routine(id))
-                    }
-                }
-                TimersStrip()
+        VStack(spacing: 0) {
+          BlueHeader(title: "Routines") {
+              CircleIconButton(symbol: "plus", label: "New routine") {
+                  let id = HomeStore.uid()
+                  home.addRoutine(["id": .s(id), "name": "Evening", "enabled": true, "at": ["type": "sunset", "offset_min": 0],
+                                   "days": [0, 1, 2, 3, 4, 5, 6], "actions": [["type": "level", "target": "h:all", "level": "on"]]])
+                  router.open(.routine(id))
+              }
+          }
+          ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                UpNext()
                 let rs = home.routines
                 if rs.isEmpty {
                     ContentUnavailableView("No routines yet", systemImage: "clock", description: Text("Tap + to have the lights do something on their own at a time, or at sunrise or sunset."))
@@ -24,15 +25,14 @@ struct RoutinesView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12)], spacing: 12) {
                     ForEach(rs) { r in RoutineCard(routine: r) }
                 }
-                Button { router.open(.activity) } label: {
-                    Row(symbol: "list.bullet.rectangle", title: "Activity", sub: "What the house did, and who did it") { Chevron() }.card(18)
-                }
-                .buttonStyle(Pressable())
             }
-            .padding(.horizontal, 20).padding(.bottom, 32)
+            .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 40)
+            .frame(maxWidth: 640).frame(maxWidth: .infinity)
+          }
+          .scrollIndicators(.hidden)
+          .sheetBody()
         }
-        .scrollIndicators(.hidden)
-        .background(Theme.bg)
+        .background(Theme.blue.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
     }
 }
@@ -47,24 +47,19 @@ struct RoutineCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(home.whenText(routine.at)).font(.title2.weight(.semibold)).foregroundStyle(routine.enabled ? Theme.text1 : Theme.text3)
+                        Text(home.whenText(routine.at)).font(.title2.weight(.bold)).foregroundStyle(routine.enabled ? Theme.text1 : Theme.text3)
                         Text(routine.name).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text2)
                     }
                     Spacer()
                     Toggle("", isOn: Binding(get: { routine.enabled }, set: { v in Haptics.play("selection"); home.updateRoutine(routine.id) { $0["enabled"] = .bool(v) } }))
                         .labelsHidden().tint(Theme.teal)
                 }
-                Text(home.describe(routine.actions)).font(.footnote).foregroundStyle(Theme.text3).lineLimit(2).multilineTextAlignment(.leading)
-                HStack(spacing: 6) {
-                    Text(HomeStore.daysText(routine.days))
-                    if let n = home.nextRun(routine.id), routine.enabled { Text("· next \(n.formatted(.relative(presentation: .named)))") }
-                    if routine.skipUntil != nil { Text("· skipping") }
-                }
-                .font(.caption).foregroundStyle(Theme.text4)
+                Text(home.describe(routine.actions) + " · " + HomeStore.daysText(routine.days) + (routine.skipUntil != nil ? " · skipping next" : ""))
+                    .font(.footnote).foregroundStyle(Theme.text3).lineLimit(2).multilineTextAlignment(.leading)
             }
-            .padding(16).card(20)
+            .padding(18)
         }
-        .buttonStyle(Pressable())
+        .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 24, style: .continuous)))
     }
 }
 
@@ -123,10 +118,7 @@ struct RoutineView: View {
                     Button("Delete routine", role: .destructive) { home.deleteRoutine(r.id); dismiss() }
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(Theme.bg)
-            .navigationTitle(r.name)
-            .navigationBarTitleDisplayMode(.inline)
+            .pushedSheet(r.name)
             .onAppear { name = r.name }
             .onDisappear { if name != r.name && !name.isEmpty { home.updateRoutine(r.id) { $0["name"] = .s(name) } } }
             .sheet(isPresented: $editingWhat) {
@@ -160,7 +152,7 @@ struct DaysPicker: View {
                         .foregroundStyle(on ? Theme.tileOnInk : Theme.text2)
                         .frame(maxWidth: .infinity, minHeight: 38)
                 }
-                .buttonStyle(KeyStyle(shape: Circle(), lit: on, litFill: AnyShapeStyle(LinearGradient(colors: [Color(hex: 0x5CCFC4), Theme.teal], startPoint: .top, endPoint: .bottom)), glow: Theme.teal, depth: 0.5))
+                .buttonStyle(KeyStyle(shape: Circle(), lit: on, flat: true))
                 .accessibilityLabel(Calendar.current.weekdaySymbols[d])
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
@@ -197,8 +189,6 @@ struct ActivityView: View {
                 }
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(Theme.bg)
-        .navigationTitle("Activity")
+        .pushedSheet("Activity")
     }
 }

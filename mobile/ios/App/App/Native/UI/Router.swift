@@ -25,14 +25,15 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .settings: return "gearshape"
         }
     }
-    /// what the iPhone's tab bar carries; the rest are reached from these (and are on the iPhone Duo's rail)
-    static let tabs: [AppSection] = [.home, .rooms, .remotes, .routines, .settings]
+    /// The tabs. Home carries the house and every room; remotes, devices and activity are set-up, a level down in Settings.
+    static let tabs: [AppSection] = [.home, .scenes, .routines, .settings]
 }
 
 enum Dest: Hashable {
     case room(String)
     case light(String)
     case scenes
+    case remotes
     case remote(String)
     case routine(String)
     case activity
@@ -50,6 +51,8 @@ final class Router {
     /// two panes are showing (iPhone Duo opened); pages open beside the section instead of over it
     var split = false
     var nightstand = false
+    /// what Home is showing: "house", or a room's id
+    var place = "house"
 
     func path(_ s: AppSection) -> Binding<[Dest]> {
         Binding(get: { self.paths[s] ?? [] }, set: { self.paths[s] = $0 })
@@ -77,16 +80,15 @@ final class Router {
     func openRoute(_ route: String) {
         let parts = route.split(separator: "/").map(String.init)
         switch parts.first {
-        case "rooms": section = .rooms
         case "scenes": section = .scenes
         case "routines": section = .routines
-        case "remotes": section = .remotes
+        case "remotes": section = .settings; paths[.settings] = [.remotes]
         case "settings": section = .settings
-        case "room" where parts.count > 1: section = .rooms; paths[.rooms] = []; open(.room(parts[1]))
+        case "room" where parts.count > 1: section = .home; paths[.home] = []; place = parts[1]
         case "light" where parts.count > 1: open(.light(parts[1]))
-        case "remote" where parts.count > 1: section = .remotes; open(.remote(parts[1]))
+        case "remote" where parts.count > 1: section = .settings; paths[.settings] = [.remotes, .remote(parts[1])]
         case "routine" where parts.count > 1: section = .routines; open(.routine(parts[1]))
-        case "activity": section = .routines; open(.activity)
+        case "activity": section = .settings; paths[.settings] = [.activity]
         case "nightstand": nightstand = true
         default: section = .home
         }

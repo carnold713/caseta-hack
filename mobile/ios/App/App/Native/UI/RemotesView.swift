@@ -9,7 +9,6 @@ struct RemotesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                PageHeader(title: "Remotes")
                 if home.remotes.isEmpty {
                     ContentUnavailableView("No remotes", systemImage: "av.remote", description: Text("Pico remotes paired with your bridge show up here."))
                 }
@@ -32,11 +31,10 @@ struct RemotesView: View {
                     }
                 }
             }
-            .padding(.horizontal, 20).padding(.bottom, 32)
+            .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 40)
         }
         .scrollIndicators(.hidden)
-        .background(Theme.bg)
-        .toolbar(.hidden, for: .navigationBar)
+        .pushedSheet("Remotes")
     }
 
     private func setUpLine(_ r: Device) -> String {
@@ -94,7 +92,7 @@ struct PicoDrawing: View {
                 RoundedRectangle(cornerRadius: small ? 18 : 36, style: .continuous)
                     .fill(LinearGradient(colors: [Color(hex: 0xF4F5F2), Color(hex: 0xD6D9D5)], startPoint: .top, endPoint: .bottom))
                     .overlay(RoundedRectangle(cornerRadius: small ? 18 : 36, style: .continuous).strokeBorder(LinearGradient(colors: [.white, .black.opacity(0.2)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
-                    .shadow(color: .black.opacity(0.5), radius: small ? 6 : 14, y: small ? 4 : 10)
+                    .shadow(color: Color(hex: 0x1B2A4A).opacity(0.18), radius: small ? 6 : 14, y: small ? 4 : 10)
             }
         }
     }
@@ -118,8 +116,7 @@ struct RemoteView: View {
                         PicoDrawing(remote: r, selected: key) { k in key = k; Haptics.play("selection") }
                         VStack(alignment: .leading, spacing: 6) {
                             Text(home.roomName(home.roomId(of: r))).font(.subheadline).foregroundStyle(Theme.text3)
-                            Text(r.name).font(.system(size: 28, weight: .bold)).foregroundStyle(Theme.text1)
-                            Text(Pico.modelNames[r.type] ?? "Remote").font(.footnote).foregroundStyle(Theme.text3)
+                            Text(Pico.modelNames[r.type] ?? "Remote").font(.title3.weight(.bold)).foregroundStyle(Theme.text1)
                             Text("Press a key on the remote, or tap one here.").font(.footnote).foregroundStyle(Theme.text3).padding(.top, 8)
                         }
                     }
@@ -142,18 +139,16 @@ struct RemoteView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 20).padding(.bottom, 32)
+                .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 40)
                 .frame(maxWidth: 640).frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
-            .background(Theme.bg)
-            .navigationTitle(r.name)
-            .navigationBarTitleDisplayMode(.inline)
+            .pushedSheet(r.name)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("Rename", systemImage: "pencil") { newName = r.name; renaming = true }
-                    } label: { Image(systemName: "ellipsis.circle") }
+                    } label: { Image(systemName: "ellipsis") }.tint(.white)
                 }
             }
             .onChange(of: home.live) { _, live in
@@ -173,6 +168,8 @@ struct RemoteView: View {
                 Button("Save") { home.renameDevice(r.id, newName) }
                 Button("Cancel", role: .cancel) {}
             }
+        } else {
+            ContentUnavailableView("This remote is gone", systemImage: "av.remote").frame(maxWidth: .infinity, maxHeight: .infinity).pushedSheet("")
         }
     }
 }
