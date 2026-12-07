@@ -16,7 +16,7 @@ struct RootView: View {
         let stage = self.stage
         ZStack {
             stage.color.ignoresSafeArea()
-            StageGlow(stage: stage)
+            if stage.glow > 0 { StageGlow(stage: stage).transition(.opacity) }
             if home.signedIn {
                 Shell()
             } else {

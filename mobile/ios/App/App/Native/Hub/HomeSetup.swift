@@ -134,7 +134,10 @@ extension HomeStore {
     }
     /// Several lights as one color: what is on, mixed
     func tint(of ids: [String]) -> Color {
-        let on = ids.filter { isOn($0) }.compactMap { LightTint.rgb(tintHex($0)) }
+        let lit = ids.filter { isOn($0) }
+        // lamps that can change their white or color set the room's color; plain dimmers only when there are none
+        let able = lit.filter { id in dev(id).map { $0.ct || $0.color } ?? false }
+        let on = (able.isEmpty ? lit : able).compactMap { LightTint.rgb(tintHex($0)) }
         guard !on.isEmpty else { return Color(hexString: LightTint.warm) ?? Theme.blue }
         let n = Double(on.count)
         return Color(.sRGB, red: on.map(\.r).reduce(0, +) / n, green: on.map(\.g).reduce(0, +) / n, blue: on.map(\.b).reduce(0, +) / n)

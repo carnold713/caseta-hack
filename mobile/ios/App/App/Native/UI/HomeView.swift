@@ -235,7 +235,7 @@ struct PlaceMenu: View {
                     .frame(width: 44, height: 44).background(Theme.inset, in: Circle())
             } else {
                 Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundStyle(stage.ink)
-                    .frame(width: 44, height: 44).background(stage.ink.opacity(0.18), in: Circle())
+                    .frame(width: 44, height: 44).glassed(Circle(), or: stage.ink.opacity(0.18))
             }
         }
         .accessibilityLabel("More")

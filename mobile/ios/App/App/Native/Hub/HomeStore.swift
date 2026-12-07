@@ -20,14 +20,14 @@ final class HomeStore {
 
     // ---------- the house as the hub says it ----------
     private(set) var ready = false
-    private(set) var devicesById: [String: Device] = [:]
+    private(set) var devicesById: [String: Device] = [:] { didSet { indexCache = nil } }
     private(set) var buttons: [RemoteButton] = []
     private(set) var lutronScenes: [LutronScene] = []
-    private(set) var bridgeAreas: [String: String] = [:]
+    private(set) var bridgeAreas: [String: String] = [:] { didSet { indexCache = nil } }
     private(set) var rawDevices: [String: JSON] = [:]     // each device as the bridge lists it (serial, product)
     private(set) var addState: JSON = .null               // the "Add a device" session: active, heard, log
     private(set) var states: [String: LightState] = [:]
-    var config: JSON = .null
+    var config: JSON = .null { didSet { indexCache = nil } }
     private(set) var timers: [String: JSON] = [:]
     private(set) var activity: [JSON] = []
     private(set) var agentOnline = false
@@ -455,6 +455,8 @@ final class HomeStore {
     /// Several lamps take a white or a color together. They are all shown in it at once, in one soft step, and held
     /// there while the bridge catches up, so its reports (one lamp at a time, some of them mid fade) do not show.
     func setColor(_ ids: [String], kelvin: Int? = nil, hex: String? = nil) {
+        // choosing a white or a color for a lamp that is off turns it on, so the choice is seen
+        for id in ids where !isOn(id) { turn(["type": "level", "target": .s("d:\(id)"), "level": "on"]) }
         showColors(Dictionary(uniqueKeysWithValues: ids.map { ($0, (kelvin, hex)) }), hold: 4)
         for id in ids {
             var a: JSON = ["type": "color", "target": .s("d:\(id)"), "fade": 0]
@@ -531,59 +533,92 @@ final class HomeStore {
 
     private var hidden: Set<String> { Set(settings["hidden_devices"].strings) }
 
-    func dev(_ id: String) -> Device? {
-        guard var d = devicesById[id] else { return nil }
-        if let n = settings["device_names"][id].string?.trimmingCharacters(in: .whitespaces), !n.isEmpty { d.name = n }
-        return d
+    /// Who is where, worked out once each time the devices or the settings change. Pages ask for these many times
+    /// in one drawing, and every light that reports makes them draw again, so none of it is worked out on the way.
+    struct Index {
+        var named: [String: Device] = [:]
+        var devices: [Device] = []
+        var controllable: [Device] = []
+        var lamps: [Device] = []
+        var roomOf: [String: String] = [:]
+        var roomNames: [String: String] = [:]
+        var byRoom: [String: [Device]] = [:]
+        var lightsByRoom: [String: [Device]] = [:]
+        var rooms: [Room] = []
+        var scenes: [Scene] = []
+    }
+    @ObservationIgnored private var indexCache: Index?
+    private var index: Index {
+        // read what it is made from, so a page that uses it is drawn again when they change
+        let ds = devicesById, areas = bridgeAreas, st = settings
+        if let indexCache { return indexCache }
+        var x = Index()
+        let hide = Set(st["hidden_devices"].strings)
+        let names = st["device_names"]
+        let appRooms = st["rooms"].array
+        for r in appRooms { if let id = r["id"].string { x.roomNames[id] = r["name"].string ?? "Room" } }
+        var owner: [String: String] = [:], standsFor: [String: String] = [:]
+        for r in appRooms.reversed() {
+            let rid = r["id"].string ?? "none"
+            for d in r["device_ids"].strings { owner[d] = rid }
+            if let a = r["bridge_area"].string { standsFor[a] = r["id"].string ?? a }
+            if let a = r["hue_room"].string { standsFor[a] = r["id"].string ?? a }
+        }
+        func name(_ rid: String) -> String { x.roomNames[rid] ?? areas[rid] ?? "Elsewhere" }
+        for (id, d0) in ds {
+            var d = d0
+            if let n = names[id].string?.trimmingCharacters(in: .whitespaces), !n.isEmpty { d.name = n }
+            x.named[id] = d
+            if appRooms.isEmpty { x.roomOf[id] = d.area ?? "none" }
+            else if let o = owner[id] { x.roomOf[id] = o }
+            else if let a = d.area { x.roomOf[id] = standsFor[a] ?? a }
+            else { x.roomOf[id] = "none" }
+            if !hide.contains(id) { x.devices.append(d) }
+        }
+        x.controllable = x.devices.filter { ["light", "switch", "fan", "cover"].contains($0.domain) }
+            .map { (name(x.roomOf[$0.id] ?? "none") + $0.name, $0) }.sorted { $0.0 < $1.0 }.map(\.1)
+        x.lamps = x.controllable.filter(\.isLamp)
+        var out: [Room] = appRooms.compactMap { r in r["id"].string.map { Room(id: $0, name: r["name"].string ?? "Room", photo: r["photo"].string) } }
+        var have = Set(out.map(\.id))
+        for d in x.controllable {
+            let rid = x.roomOf[d.id] ?? "none"
+            x.byRoom[rid, default: []].append(d)
+            if d.isLamp { x.lightsByRoom[rid, default: []].append(d) }
+            if have.insert(rid).inserted { out.append(Room(id: rid, name: rid == "none" ? "Elsewhere" : name(rid))) }
+        }
+        x.rooms = out.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        x.scenes = config["presets"].array.compactMap(Scene.init)
+        indexCache = x
+        return x
     }
 
-    var devices: [Device] { devicesById.keys.filter { !hidden.contains($0) }.compactMap(dev) }
+    func dev(_ id: String) -> Device? { index.named[id] }
+
+    var devices: [Device] { index.devices }
 
     var appRooms: [JSON] { settings["rooms"].array }
 
     /// Which room a device is in: the app room that names it, the app room standing for its bridge room, or the
     /// bridge room itself (caseta-data.js devArea).
-    func roomId(of d: Device) -> String {
-        let rooms = appRooms
-        if rooms.isEmpty { return d.area ?? "none" }
-        for r in rooms where r["device_ids"].strings.contains(d.id) { return r["id"].string ?? "none" }
-        if let a = d.area {
-            for r in rooms where r["bridge_area"].string == a || r["hue_room"].string == a { return r["id"].string ?? a }
-        }
-        return d.area ?? "none"
-    }
+    func roomId(of d: Device) -> String { index.roomOf[d.id] ?? d.area ?? "none" }
 
-    func roomName(_ id: String) -> String {
-        if let r = appRooms.first(where: { $0["id"].string == id }) { return r["name"].string ?? "Room" }
-        return bridgeAreas[id] ?? "Elsewhere"
-    }
+    func roomName(_ id: String) -> String { index.roomNames[id] ?? bridgeAreas[id] ?? "Elsewhere" }
 
-    var controllable: [Device] {
-        devices.filter { ["light", "switch", "fan", "cover"].contains($0.domain) }
-            .sorted { (roomName(roomId(of: $0)) + $0.name) < (roomName(roomId(of: $1)) + $1.name) }
-    }
+    var controllable: [Device] { index.controllable }
     var remotes: [Device] { devices.filter { $0.domain == "pico" }.sorted { $0.name < $1.name } }
 
     /// Every room, in name order: the app's own list, then rooms something is in, then Elsewhere.
-    var rooms: [Room] {
-        var out: [Room] = appRooms.compactMap { r in r["id"].string.map { Room(id: $0, name: r["name"].string ?? "Room", photo: r["photo"].string) } }
-        var have = Set(out.map(\.id))
-        for d in controllable {
-            let id = roomId(of: d)
-            if have.insert(id).inserted { out.append(Room(id: id, name: id == "none" ? "Elsewhere" : roomName(id))) }
-        }
-        return out.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-    }
+    var rooms: [Room] { index.rooms }
 
     func room(_ id: String) -> Room? { rooms.first { $0.id == id } }
 
-    func roomDevices(_ rid: String) -> [Device] { controllable.filter { roomId(of: $0) == rid } }
-    func roomLights(_ rid: String) -> [Device] { roomDevices(rid).filter(\.isLamp) }
+    func roomDevices(_ rid: String) -> [Device] { index.byRoom[rid] ?? [] }
+    func roomLights(_ rid: String) -> [Device] { index.lightsByRoom[rid] ?? [] }
 
     func level(_ id: String) -> Int { states[id]?.level ?? 0 }
     func isOn(_ id: String) -> Bool { states[id]?.isOn ?? false }
 
-    var lamps: [Device] { controllable.filter(\.isLamp) }
+    var lamps: [Device] { index.lamps }
     var litLights: [Device] { lamps.filter { level($0.id) > 0 } }
     func mean(_ ids: [String]) -> Int { ids.isEmpty ? 0 : Int((Double(ids.map(level).reduce(0, +)) / Double(ids.count)).rounded()) }
     var houseLevel: Int { mean(litLights.map(\.id)) }
@@ -605,7 +640,7 @@ final class HomeStore {
     }
 
     // ---------- scenes ----------
-    var scenes: [Scene] { config["presets"].array.compactMap(Scene.init) }
+    var scenes: [Scene] { index.scenes }
     static let moodOrder = ["bright", "relax", "dinner", "movie", "night"]
     func roomScenes(_ rid: String) -> [Scene] {
         let rank: (Scene) -> Int = { HomeStore.moodOrder.firstIndex(of: $0.mood ?? "") ?? HomeStore.moodOrder.count }

@@ -250,32 +250,46 @@ struct LevelDial: View {
 
 /// Warm, Natural, Cool: the three whites a lamp is asked for most, one tap away
 struct WhitePresets: View {
+    @Environment(\.stage) private var stage
+    @Namespace private var thumb
     /// the white showing now, if the lamps report one
     var kelvin: Int?
     var onPick: (Int) -> Void
     static let all: [(name: String, symbol: String, kelvin: Int)] = [("Warm", "flame.fill", 2700), ("Natural", "sun.max.fill", 4000), ("Cool", "snowflake", 6000)]
 
     var body: some View {
-        HStack(spacing: 6) {
-            ForEach(Self.all, id: \.kelvin) { p in
-                let sel = kelvin.map { abs($0 - p.kelvin) <= 350 } ?? false
-                Button { onPick(p.kelvin); Haptics.play("selection") } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: p.symbol).font(.footnote.weight(.semibold)).foregroundStyle(sel ? Color(kelvin: p.kelvin).ink : Theme.text3)
-                        Text(p.name).font(.subheadline.weight(.semibold)).foregroundStyle(sel ? Color(kelvin: p.kelvin).ink : Theme.text2)
+        // the track is a pane of glass in the light's own color, and the chosen white slides along it
+        let wash = kelvin.map { Color(kelvin: $0).staged } ?? stage.color
+        GlassGroup {
+            HStack(spacing: 0) {
+                ForEach(Self.all, id: \.kelvin) { p in
+                    let sel = kelvin.map { abs($0 - p.kelvin) <= 350 } ?? false
+                    let fill = Color(kelvin: p.kelvin)
+                    Button { onPick(p.kelvin); Haptics.play("selection") } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: p.symbol).font(.footnote.weight(.semibold)).foregroundStyle(sel ? fill.ink : Theme.text2)
+                            Text(p.name).font(.subheadline.weight(.semibold)).foregroundStyle(sel ? fill.ink : Theme.text1)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background {
+                            if sel {
+                                Capsule().fill(fill)
+                                    .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.7), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+                                    .shadow(color: fill.deepened.opacity(0.35), radius: 6, y: 2)
+                                    .matchedGeometryEffect(id: "thumb", in: thumb)
+                            }
+                        }
+                        .contentShape(Capsule())
                     }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(sel ? AnyShapeStyle(Color(kelvin: p.kelvin)) : AnyShapeStyle(Color.clear), in: Capsule())
-                    .contentShape(Capsule())
+                    .buttonStyle(Pressable())
+                    .accessibilityLabel("\(p.name) white")
+                    .accessibilityAddTraits(sel ? .isSelected : [])
                 }
-                .buttonStyle(Pressable())
-                .accessibilityLabel("\(p.name) white")
-                .accessibilityAddTraits(sel ? .isSelected : [])
             }
+            .padding(5)
+            .glassed(Capsule(), tint: wash.opacity(kelvin == nil ? 0.16 : 0.42), interactive: false, or: wash.mixed(with: .white, kelvin == nil ? 0.88 : 0.72))
         }
-        .padding(5)
-        .background(Theme.inset, in: Capsule())
-        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: kelvin)
+        .animation(.spring(response: 0.34, dampingFraction: 0.74), value: kelvin)
     }
 }
 
@@ -371,7 +385,7 @@ struct HeaderPower: View {
             Image(systemName: "power").font(.system(size: 17, weight: .bold))
                 .foregroundStyle(on ? stage.color : stage.ink)
                 .frame(width: 44, height: 44)
-                .background(on ? AnyShapeStyle(stage.ink) : AnyShapeStyle(stage.ink.opacity(0.18)), in: Circle())
+                .glassed(Circle(), tint: on ? stage.ink.opacity(0.9) : nil, or: on ? AnyShapeStyle(stage.ink) : AnyShapeStyle(stage.ink.opacity(0.18)))
         }
         .buttonStyle(Pressable())
         .animation(.spring(response: 0.3, dampingFraction: 0.7), value: on)
@@ -519,15 +533,19 @@ struct PillButton: View {
     var prominent = false
     var action: () -> Void
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol).font(.subheadline.weight(.semibold))
-                Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(prominent ? Color.white : Theme.text1)
-            .frame(maxWidth: .infinity, minHeight: 54)
+        let label = HStack(spacing: 8) {
+            Image(systemName: symbol).font(.subheadline.weight(.semibold))
+            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
         }
-        .buttonStyle(KeyStyle(shape: Capsule(), lit: prominent))
+        .foregroundStyle(prominent ? Color.white : Theme.text1)
+        .frame(maxWidth: .infinity, minHeight: 54)
+        if #available(iOS 26, *) {
+            Button(action: action) { label.contentShape(Capsule()) }
+                .buttonStyle(.plain)
+                .glassEffect(prominent ? .regular.tint(Color.accentColor).interactive() : .regular.interactive(), in: Capsule())
+        } else {
+            Button(action: action) { label }.buttonStyle(KeyStyle(shape: Capsule(), lit: prominent))
+        }
     }
 }
 

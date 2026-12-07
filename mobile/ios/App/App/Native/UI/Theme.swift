@@ -206,24 +206,21 @@ struct ArtImage: View {
 }
 
 
-/// Light spilling down from the top of a lit page, breathing slowly. Its strength follows the brightness.
+/// Light spilling down from the top of a lit page. Its strength follows the brightness. It holds still: a glow that
+/// moves all the time under the glass makes the whole screen draw again on every frame.
 struct StageGlow: View {
     let stage: Stage
-    @State private var breath = false
-    @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
         let c = stage.color.mixed(with: .white, 0.6)
         GeometryReader { g in
             let w = max(g.size.width, 300)
             Ellipse().fill(RadialGradient(colors: [c.opacity(0.85), c.opacity(0.3), c.opacity(0)], center: .center, startRadius: 0, endRadius: w * 0.62))
                 .frame(width: w * 1.24, height: w * 0.9)
-                .scaleEffect(breath ? 1.08 : 0.94)
                 .position(x: g.size.width / 2, y: 40)
                 .opacity(stage.glow <= 0 ? 0 : 0.25 + 0.75 * stage.glow)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
-        .onAppear { if !still { withAnimation(.easeInOut(duration: 3.8).repeatForever(autoreverses: true)) { breath = true } } }
     }
 }
 
@@ -241,5 +238,24 @@ struct GoodnightSweep: View {
             .opacity(shown ? 1 : 0).offset(y: shown ? 0 : -18)
         }
         .onAppear { withAnimation(.easeOut(duration: 0.5).delay(0.35)) { shown = true } }
+    }
+}
+
+// ================================================================ glass
+extension View {
+    /// Liquid Glass where the phone has it, and a plain fill where it does not
+    @ViewBuilder func glassed<S: Shape>(_ shape: S, tint: Color? = nil, interactive: Bool = true, or fallback: some ShapeStyle) -> some View {
+        if #available(iOS 26, *) {
+            glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
+        } else {
+            background(fallback, in: shape)
+        }
+    }
+}
+/// Glass shapes drawn together, so they share one sheet of glass and can run into each other
+struct GlassGroup<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        if #available(iOS 26, *) { GlassEffectContainer { content } } else { content }
     }
 }
