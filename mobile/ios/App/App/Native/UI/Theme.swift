@@ -48,12 +48,8 @@ extension Color {
     }
     /// An approximate color for a white temperature
     init(kelvin k: Int) {
-        let t = Double(max(1000, min(10000, k))) / 100
-        var r: Double, g: Double, b: Double
-        if t <= 66 { r = 255; g = 99.47 * log(t) - 161.12 } else { r = 329.7 * pow(t - 60, -0.1332); g = 288.12 * pow(t - 60, -0.0755) }
-        if t >= 66 { b = 255 } else if t <= 19 { b = 0 } else { b = 138.52 * log(t - 10) - 305.04 }
-        func c(_ x: Double) -> Double { max(0, min(255, x)) / 255 }
-        self.init(.sRGB, red: c(r), green: c(g), blue: c(b))
+        let c = LightTint.rgb(LightTint.hex(kelvin: k)) ?? (1, 0.82, 0.54)
+        self.init(.sRGB, red: c.r, green: c.g, blue: c.b)
     }
     /// Whether dark words read better on it than white ones
     var isPale: Bool {

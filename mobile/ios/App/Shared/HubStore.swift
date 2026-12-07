@@ -79,8 +79,11 @@ enum LightTint {
         guard t.count == 6, let v = UInt32(t, radix: 16) else { return nil }
         return (Double((v >> 16) & 0xFF) / 255, Double((v >> 8) & 0xFF) / 255, Double(v & 0xFF) / 255)
     }
-    static func hex(kelvin k: Int) -> String {
-        let t = Double(max(1000, min(10000, k))) / 100
+    /// A white drawn so it can be told apart: a real 6000K is nearly plain white on a screen, so the whites above a
+    /// warm 3000K are stretched toward blue. 4000K stays a soft neutral, and a cool white looks cool.
+    static func hex(kelvin k0: Int) -> String {
+        let k = k0 <= 3000 ? Double(k0) : 3000 + Double(k0 - 3000) * 2.3
+        let t = max(1000, min(12000, k)) / 100
         var r: Double, g: Double, b: Double
         if t <= 66 { r = 255; g = 99.47 * log(t) - 161.12 } else { r = 329.7 * pow(t - 60, -0.1332); g = 288.12 * pow(t - 60, -0.0755) }
         if t >= 66 { b = 255 } else if t <= 19 { b = 0 } else { b = 138.52 * log(t - 10) - 305.04 }
