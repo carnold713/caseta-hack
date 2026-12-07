@@ -390,9 +390,12 @@ class Nanoleaf:
         if self._on_state:
             self._on_state(device_id)
 
-    async def set_color(self, device_id: str, kelvin: Optional[float] = None, hex: Optional[str] = None, fade_s: Optional[float] = None, level: Optional[int] = None) -> None:  # noqa: A002
+    async def set_color(self, device_id: str, kelvin: Optional[float] = None, hex: Optional[str] = None, fade_s: Optional[float] = None, level: Optional[int] = None,  # noqa: A002
+                        gradient: Optional[List[str]] = None, effect: Optional[str] = None) -> None:
         """White temperature (kelvin, clamped to the panel's range) or a colour (hex, via hue/sat), same
-        contract as Hue.set_color: turns the lamp on, follows the same brightness rule, level 0 is just off."""
+        contract as Hue.set_color: turns the lamp on, follows the same brightness rule, level 0 is just off.
+        `effect` plays one of the panels' own saved effects by name; "none" goes back to a plain white. A
+        gradient is not something panels take as one command, so they show its first colour."""
         d = self.devices.get(device_id)
         if not d:
             raise RuntimeError(f"unknown Nanoleaf light {device_id}")
@@ -400,6 +403,26 @@ class Nanoleaf:
             await self.set_level(device_id, 0, fade_s)
             return
         e = self._entry(device_id)
+        if gradient and hex is None and kelvin is None:
+            hex = str(gradient[0])
+        if effect is not None and str(effect) not in ("none", "no_effect"):
+            if str(effect) not in (d.get("effects") or []):
+                raise RuntimeError(f"{d.get('name')} has no {effect} effect")
+            await self._send_on(e["host"], e["token"])
+            if level is not None:
+                await self._put_state(e["host"], e["token"], {"brightness": {"value": max(1, min(100, int(level)))}})
+            await self._put_effects(e["host"], e["token"], {"select": str(effect)})
+            d["effect"] = str(effect)
+            d["color_mode"] = None
+            d["current_state"] = int(level) if level is not None else (int(d.get("current_state") or 0) or 100)
+            if self._on_state:
+                self._on_state(device_id)
+            return
+        if effect is not None and kelvin is None and hex is None:
+            # ending an effect: back to the white it last had, or a warm one
+            ct0 = d.get("ct") or {}
+            kelvin = mirek_to_kelvin(ct0["mirek"]) if ct0.get("mirek") else 2700
+        d["effect"] = None
         body: Dict[str, Any] = {}
         if level is not None:
             body["brightness"] = {"value": max(1, min(100, int(level)))}
@@ -501,5 +524,8 @@ def _device_from_info(entry: dict, info: dict) -> dict:
         "type": "NanoleafLight", "model": model, "serial": entry["serial"],
         "zone": entry["serial"], "area": None, "current_state": level, "fan_speed": None,
         "color": color, "ct": ct_dict, "color_mode": color_mode,
+        # the effects saved on the controller, by name, and the one playing when it is playing one
+        "effects": [str(n) for n in ((info.get("effects") or {}).get("effectsList") or []) if n and not str(n).startswith("*")],
+        "effect": ((info.get("effects") or {}).get("select") if mode == "effect" else None) or None,
         "nanoleaf_host": entry["host"],
     }

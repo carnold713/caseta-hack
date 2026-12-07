@@ -20,7 +20,10 @@ struct CasetaWidgets: WidgetBundle {
 // ---------- the look ----------
 enum Look {
     static let background = Color(red: 15 / 255, green: 17 / 255, blue: 23 / 255)
-    static let amber = Color(red: 245 / 255, green: 185 / 255, blue: 66 / 255)
+    /// the app's blue, lightened so it reads on the dark card
+    static let amber = Color(red: 77 / 255, green: 141 / 255, blue: 255 / 255)
+    /// the fill of whatever is on, as in the app
+    static let lit = Color(red: 5 / 255, green: 96 / 255, blue: 253 / 255)
     static let tile = Color.white.opacity(0.08)
 }
 
@@ -95,6 +98,7 @@ struct HouseWidget: Widget {
 
 struct HouseView: View {
     @Environment(\.widgetFamily) var family
+    @Environment(\.widgetRenderingMode) private var mode
     let entry: HomeEntry
 
     var body: some View {
@@ -132,9 +136,13 @@ struct HouseView: View {
                     Button(intent: AllOffIntent()) {
                         Label("All off", systemImage: "power").font(.footnote.weight(.semibold)).frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(h.on > 0 ? Look.amber : Look.tile)
-                    .foregroundStyle(h.on > 0 ? .black : .white)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white)
+                    .frame(height: 34)
+                    .background {
+                        Capsule().fill(mode == .fullColor ? (h.on > 0 ? Look.lit : Look.tile) : Color.white.opacity(h.on > 0 ? 0.3 : 0.08))
+                            .widgetAccentable(h.on > 0)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
@@ -193,7 +201,7 @@ struct GridView: View {
                         ForEach(entry.rooms.prefix(capacity), id: \.id) { room in
                             let on = entry.house.roomIsOn(room)
                             Button(intent: ToggleRoomIntent(room: RoomEntity(room))) {
-                                Tile(title: room.name, icon: on ? "lightbulb.fill" : "lightbulb", lit: on)
+                                Tile(title: room.name, icon: on ? "lightbulb.fill" : "lightbulb", lit: on, tint: entry.house.roomTint(room))
                             }
                             .buttonStyle(.plain)
                         }
@@ -216,18 +224,30 @@ struct GridView: View {
 }
 
 struct Tile: View {
+    @Environment(\.widgetRenderingMode) private var mode
     let title: String
     let icon: String
     let lit: Bool
+    /// the color the room's lights are giving off
+    var tint: (r: Double, g: Double, b: Double)? = nil
 
     var body: some View {
+        let color = tint.map { Color(red: $0.r, green: $0.g, blue: $0.b) }
+        let ink: Color = mode == .fullColor && lit && tint.map(LightTint.isPale) == true ? Look.background : .white
+        // Tinted and clear widgets draw every color as white at its own opacity, so a solid fill under dark text
+        // comes out as a blank white pill. The text stays white, and what is on is told by a stronger fill.
+        let full = mode == .fullColor
         HStack(spacing: 6) {
-            Image(systemName: icon).font(.footnote).foregroundStyle(lit ? .black : Look.amber)
-            Text(title).font(.footnote.weight(.medium)).lineLimit(1).foregroundStyle(lit ? .black : .white)
+            Image(systemName: icon).font(.footnote).foregroundStyle(lit || !full ? ink : Look.amber)
+            Text(title).font(.footnote.weight(.medium)).lineLimit(1).foregroundStyle(ink)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 10)
         .frame(height: 40)
-        .background(lit ? Look.amber : Look.tile, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(full ? (lit ? (color ?? Look.lit) : Look.tile) : Color.white.opacity(lit ? 0.3 : 0.08))
+                .widgetAccentable(lit)
+        }
     }
 }

@@ -257,6 +257,10 @@ class Hue:
                 # a gradient light (a Play gradient tube or lightstrip) shows several colours along itself; screen
                 # sync gives each of its sections its own part of the screen
                 "segments": int((lt.get("gradient") or {}).get("points_capable") or 1),
+                # the colours it is showing along itself right now, when it is showing more than one
+                "gradient": _gradient_of(lt.get("gradient"), _color_of(lt.get("color"))),
+                # the moving looks the lamp has built in (candle, fire, sparkle...), and the one it is playing
+                "effects": _effects_of(lt.get("effects")), "effect": _effect_now(lt.get("effects")),
                 "product": product_of(pd.get("model_id"), pd.get("product_name"), pd.get("product_archetype"),
                                       (lt.get("metadata") or {}).get("archetype")),
                 # What the bridge itself last said, kept apart from current_state, which a command sets the moment
@@ -416,9 +420,14 @@ class Hue:
         if self._on_state:
             self._on_state(device_id)
 
-    async def set_color(self, device_id: str, kelvin: Optional[float] = None, hex: Optional[str] = None, fade_s: Optional[float] = None, level: Optional[int] = None) -> None:  # noqa: A002
+    async def set_color(self, device_id: str, kelvin: Optional[float] = None, hex: Optional[str] = None, fade_s: Optional[float] = None, level: Optional[int] = None,  # noqa: A002
+                        gradient: Optional[List[str]] = None, effect: Optional[str] = None) -> None:
         """White temperature (kelvin, clamped to the lamp's range) or a colour (hex, clamped to its gamut), in one
-        request. A colour change turns the lamp on, the same rule brightness follows; a level of 0 turns it off instead."""
+        request. A colour change turns the lamp on, the same rule brightness follows; a level of 0 turns it off instead.
+
+        Two more looks, for the lamps that have them: `gradient`, several colours laid along a gradient light
+        (hex strings, end to end), and `effect`, one of the lamp's built in moving looks by name ("none" stops it).
+        A plain white or colour ends an effect and replaces a gradient, as it would in the Hue app."""
         d = self.devices.get(device_id)
         if not d:
             raise RuntimeError(f"unknown Hue light {device_id}")
@@ -431,7 +440,29 @@ class Hue:
         ct, color = d.get("ct"), d.get("color")
         mirek: Optional[int] = None
         xy: Optional[List[float]] = None
-        if kelvin is not None and ct:
+        points: Optional[List[str]] = None
+        playing: Optional[str] = d.get("effect")
+        if effect is not None:
+            name = str(effect)
+            if name in ("none", "no_effect"):
+                body["effects"] = {"effect": "no_effect"}
+                playing = None
+                if level is None and int(d.get("current_state") or 0) <= 0:
+                    del body["on"]   # ending an effect on a lamp that is off leaves it off
+            elif name in (d.get("effects") or []):
+                body["effects"] = {"effect": name}
+                playing = name
+            else:
+                raise RuntimeError(f"{d.get('name')} has no {name} effect")
+        elif gradient is not None:
+            n = int(d.get("segments") or 1)
+            if not color or n < 2:
+                raise RuntimeError(f"{d.get('name')} cannot show a gradient")
+            points = spread_points([str(h) for h in gradient], min(n, 5))
+            gamut = color.get("gamut") or GAMUT_C
+            body["gradient"] = {"points": [{"color": {"xy": dict(zip("xy", hex_to_xy(h, gamut)))}} for h in points]}
+            xy = list(hex_to_xy(points[0], gamut))
+        elif kelvin is not None and ct:
             mirek = max(int(ct["min"]), min(int(ct["max"]), kelvin_to_mirek(kelvin)))
             body["color_temperature"] = {"mirek": mirek}
         elif hex is not None and color:
@@ -440,12 +471,19 @@ class Hue:
             body["color"] = {"xy": {"x": x, "y": y}}
         else:
             raise RuntimeError(f"{d.get('name')} cannot do that colour")
+        if effect is None and d.get("effect"):
+            # a white, a colour or a gradient chosen while an effect plays: the effect ends, or it would go on over it
+            body["effects"] = {"effect": "no_effect"}
+            playing = None
         if fade_s:
             body["dynamics"] = {"duration": int(float(fade_s) * 1000)}
         await self._put_light(device_id, body)
+        d["effect"] = playing
+        if effect is None:
+            d["gradient"] = points   # None for a plain white or colour: the lamp is one colour again
         if level is not None:
             d["current_state"] = int(level)
-        elif d["current_state"] <= 0:
+        elif d["current_state"] <= 0 and "on" in body:
             d["current_state"] = int(d.get("_bri") or 100)
         if mirek is not None:
             ct["mirek"] = mirek
@@ -633,6 +671,10 @@ class Hue:
                         d["ct"]["mirek"] = int(cte["mirek"])
                     if "mirek_valid" in cte:
                         ct_valid = bool(cte["mirek_valid"])
+                if "effects" in item:
+                    d["effect"] = _effect_now(item["effects"])
+                if "gradient" in item and d.get("color"):
+                    d["gradient"] = _gradient_of(item["gradient"], d["color"])
                 if "color" in item and d.get("color"):
                     xy = xy_from_hue(item["color"])
                     if xy:
@@ -658,8 +700,13 @@ def _fold(old: dict, new: dict) -> dict:
     out = {k: v for k, v in old.items() if k != "dynamics"}
     if "color" in new:
         out.pop("color_temperature", None)
+        out.pop("gradient", None)
     if "color_temperature" in new:
         out.pop("color", None)
+        out.pop("gradient", None)
+    if "gradient" in new:
+        out.pop("color", None)
+        out.pop("color_temperature", None)
     out.update(new)
     return out
 
@@ -671,6 +718,52 @@ def _retrieved(fut: "asyncio.Future") -> None:
 
 
 # ----- colour and white temperature, as the device dict carries them -----
+def spread_points(hexes: List[str], n: int) -> List[str]:
+    """A list of colours as the `n` points a gradient light takes (the bridge wants at least two): the colours
+    asked for, picked evenly along their length, so two colours on a five point lamp still run end to end."""
+    hexes = [h for h in hexes if h]
+    if not hexes:
+        raise RuntimeError("a gradient needs its colours")
+    n = max(2, int(n))
+    if len(hexes) == 1:
+        return [hexes[0]] * 2
+    if len(hexes) <= n:
+        return hexes
+    return [hexes[round(i * (len(hexes) - 1) / (n - 1))] for i in range(n)]
+
+
+def _effects_of(effects: Optional[dict]) -> List[str]:
+    """The built in looks a lamp offers by name, without the bridge's word for "none"."""
+    e = effects or {}
+    names = (e.get("action") or {}).get("effect_values") or e.get("effect_values") or e.get("status_values") or []
+    return [str(n) for n in names if n and n != "no_effect"]
+
+
+def _effect_now(effects: Optional[dict]) -> Optional[str]:
+    e = effects or {}
+    st = e.get("status")
+    if isinstance(st, dict):
+        st = st.get("effect")
+    if st is None:
+        st = e.get("effect")
+    return str(st) if st and st != "no_effect" else None
+
+
+def _gradient_of(gradient: Optional[dict], color: Optional[dict]) -> Optional[List[str]]:
+    """The colours a gradient light is showing along itself, as hex, or None when it is showing one colour."""
+    pts = (gradient or {}).get("points") or []
+    if len(pts) < 2:
+        return None
+    gamut = (color or {}).get("gamut") or GAMUT_C
+    out: List[str] = []
+    for p in pts:
+        xy = xy_from_hue(p.get("color") or {})
+        if not xy:
+            return None
+        out.append(xy_to_hex(xy[0], xy[1], 1.0, gamut))
+    return out
+
+
 def _color_of(color: Optional[dict]) -> Optional[dict]:
     if not color:
         return None

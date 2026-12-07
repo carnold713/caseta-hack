@@ -44,7 +44,7 @@ from nanoleaf import Nanoleaf
 from screensync import ScreenSync
 from sun import solar_noon, sun_times
 
-VERSION = "0.37.3"
+VERSION = "0.38.0"
 # How long to wait before each fresh ask when the bridge refuses to report button presses. A test
 # shortens these; nothing else should.
 RESUB_WAITS = (2, 4, 6)
@@ -467,13 +467,14 @@ class Agent:
             return None
         return await backend.verify(device_id, adopt)
 
-    async def _color_set(self, device_id: str, kelvin: Optional[float] = None, hex: Optional[str] = None, fade_s: Optional[float] = None, level: Optional[int] = None) -> None:  # noqa: A002
+    async def _color_set(self, device_id: str, kelvin: Optional[float] = None, hex: Optional[str] = None, fade_s: Optional[float] = None, level: Optional[int] = None, **look: Any) -> None:  # noqa: A002
         await self.alerts.yield_for(device_id)
         await self.sync.yield_for(device_id)
         backend = self._backend_for(device_id)
         if backend is None:
             raise RuntimeError(f"no light backend for {device_id}")
-        await backend.set_color(device_id, kelvin=kelvin, hex=hex, fade_s=fade_s, level=level)
+        # `look` is a gradient or an effect, passed only when one was asked for, so a backend without them is unchanged
+        await backend.set_color(device_id, kelvin=kelvin, hex=hex, fade_s=fade_s, level=level, **look)
 
     async def _scene_recall(self, scene_id: str) -> None:
         backend = self._backend_for(scene_id)
@@ -757,6 +758,11 @@ class Agent:
                 devices[did]["ct"] = bool(d.get("ct"))
                 if d.get("ct"):
                     devices[did]["ct_range"] = [int(round(1_000_000 / d["ct"]["max"])), int(round(1_000_000 / d["ct"]["min"]))]
+                # a gradient light takes several colours along itself, and some lamps have moving looks built in
+                if d.get("color") and int(d.get("segments") or 1) > 1:
+                    devices[did]["segments"] = min(5, int(d["segments"]))
+                if d.get("effects"):
+                    devices[did]["effects"] = list(d["effects"])
         buttons = {}
         for bid, bt in b.buttons.items():
             buttons[bid] = {
@@ -1634,6 +1640,10 @@ def _state_of(d: dict) -> dict:
         # only reads the dict shape, so it already works for a Nanoleaf light unchanged.
         c = color_state(d)  # {"mode": "ct" | "xy" | None, "kelvin", "xy", "hex"} for a lamp that can do either
         if c:
+            if d.get("gradient"):
+                c["gradient"] = list(d["gradient"])
+            if d.get("effect"):
+                c["effect"] = d["effect"]
             st["color"] = c
     return st
 

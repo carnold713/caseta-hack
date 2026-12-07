@@ -60,6 +60,15 @@ test('colour is a white temperature or a colour, never both and never neither', 
   bad(() => validateAction({ type: 'color', target: 'd:1', kelvin: 4000, hex: '#ff0000' }, 'x'), 'both');
   // follow the day again, for a lamp a colour set by hand has paused
   assert.ok(validateAction({ type: 'color', target: 'd:1', follow: true }, 'x'));
+  // a gradient along a gradient light, or one of a lamp's built in effects
+  assert.deepStrictEqual(validateAction({ type: 'color', target: 'd:1', gradient: ['#FF0000', '#0000ff'] }, 'x').gradient, ['#ff0000', '#0000ff']);
+  assert.ok(validateAction({ type: 'color', target: 'd:1', effect: 'candle' }, 'x'));
+  assert.ok(validateAction({ type: 'color', target: 'd:1', effect: 'none' }, 'x'));
+  bad(() => validateAction({ type: 'color', target: 'd:1', gradient: ['#ff0000'] }, 'x'), '2 to 5');
+  bad(() => validateAction({ type: 'color', target: 'd:1', gradient: ['#ff0000', 'blue'] }, 'x'), '2 to 5');
+  bad(() => validateAction({ type: 'color', target: 'd:1', gradient: ['#ff0000', '#00ff00'], hex: '#ff0000' }, 'x'), 'one of them');
+  bad(() => validateAction({ type: 'color', target: 'd:1', effect: 'candle', kelvin: 3000 }, 'x'), 'one of them');
+  bad(() => validateAction({ type: 'color', target: 'd:1', effect: '<x>' }, 'x'), 'name');
   bad(() => validateAction({ type: 'color', target: 'd:1', follow: true, kelvin: 4000 }, 'x'), 'one of them');
   bad(() => validateAction({ type: 'color', target: 'd:1', kelvin: 999 }, 'x'), 'kelvin below the range');
   bad(() => validateAction({ type: 'color', target: 'd:1', kelvin: 10001 }, 'x'), 'kelvin above the range');

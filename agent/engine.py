@@ -345,6 +345,17 @@ class ActionRunner:
         dev = bridge.devices.get(device_id) if bridge else None
         return bool(dev and dev.get(what))
 
+    def _look_can(self, device_id: str, gradient: bool = False, effect: Optional[str] = None) -> bool:
+        """Can this lamp show several colours along itself, or play this built in effect ("none" ends any)?"""
+        bridge = self._bridge()
+        dev = bridge.devices.get(device_id) if bridge else None
+        if not dev:
+            return False
+        if gradient:
+            return bool(dev.get("color")) and int(dev.get("segments") or 1) > 1
+        names = dev.get("effects") or []
+        return bool(names) and (effect in ("none", "no_effect") or effect in names)
+
     async def _restore_one(self, device_id: str, state: dict, fade: Optional[float]) -> None:
         """One light, back the way it was. A lamp that was showing a colour gets it in the same request as
         its level, so it arrives the right colour rather than travelling there afterwards, which is the
@@ -361,7 +372,8 @@ class ActionRunner:
             return
         await self._set_level(device_id, level, fade)
 
-    async def _set_color(self, device_id: str, kelvin: Optional[float], hex_str: Optional[str], level: Optional[int], fade: Optional[float]) -> None:
+    async def _set_color(self, device_id: str, kelvin: Optional[float], hex_str: Optional[str], level: Optional[int], fade: Optional[float],
+                         gradient: Optional[list] = None, effect: Optional[str] = None) -> None:
         self._claim(device_id)
         if self.hue_color is None:
             raise RuntimeError("no light backend connected")
@@ -371,7 +383,12 @@ class ActionRunner:
         if self.color_watch:
             self.color_watch(device_id)
         try:
-            await self.hue_color(device_id, kelvin=kelvin, hex=hex_str, fade_s=float(fs) if fs is not None else None, level=level)
+            look: Dict[str, Any] = {}
+            if gradient is not None:
+                look["gradient"] = gradient
+            if effect is not None:
+                look["effect"] = effect
+            await self.hue_color(device_id, kelvin=kelvin, hex=hex_str, fade_s=float(fs) if fs is not None else None, level=level, **look)
         finally:
             if level is not None and int(level) <= 0:
                 self._make_sure_off([device_id], fade)   # a scene entry at 0 with a colour is an off like any other
@@ -838,14 +855,34 @@ class ActionRunner:
         if t == "color":
             # white temperature or a colour, only for the Hue lamps in the target that can do it; the rest are left alone
             kelvin, hex_str = a.get("kelvin"), a.get("hex")
-            want = "ct" if kelvin is not None else "color"
-            lamps = [d for d in targets if self._color_can(d, want)]
-            if not lamps:
-                raise RuntimeError(f"none of {a.get('target')} can change {'warmth' if want == 'ct' else 'colour'}")
+            gradient, effect = a.get("gradient"), a.get("effect")
+            if effect is not None:
+                # one of a lamp's built in moving looks, or "none" to end it: only the lamps that have it
+                lamps = [d for d in targets if self._look_can(d, effect=effect)]
+                if not lamps:
+                    raise RuntimeError(f"none of {a.get('target')} has that effect")
+            elif gradient is not None:
+                # several colours along a gradient light; a lamp in the target that shows one colour takes the first
+                lamps = [d for d in targets if self._look_can(d, gradient=True)]
+                plain = [d for d in targets if d not in lamps and self._color_can(d, "color")]
+                if not lamps and not plain:
+                    raise RuntimeError(f"none of {a.get('target')} can change colour")
+                self._cancel_timers_touching(lamps + plain)
+                self._clear_floors(lamps + plain)
+                level = a.get("level")
+                lv = int(level) if level is not None else None
+                await asyncio.gather(*(self._set_color(d, None, None, lv, a.get("fade"), gradient=list(gradient)) for d in lamps),
+                                     *(self._set_color(d, None, gradient[0], lv, a.get("fade")) for d in plain))
+                return None
+            else:
+                want = "ct" if kelvin is not None else "color"
+                lamps = [d for d in targets if self._color_can(d, want)]
+                if not lamps:
+                    raise RuntimeError(f"none of {a.get('target')} can change {'warmth' if want == 'ct' else 'colour'}")
             self._cancel_timers_touching(lamps)
             self._clear_floors(lamps)
             level = a.get("level")
-            await asyncio.gather(*(self._set_color(d, kelvin, hex_str, int(level) if level is not None else None, a.get("fade")) for d in lamps))
+            await asyncio.gather(*(self._set_color(d, kelvin, hex_str, int(level) if level is not None else None, a.get("fade"), effect=effect) for d in lamps))
             return None
 
         if t == "cap":
