@@ -9,7 +9,7 @@ struct Device: Identifiable, Hashable {
     let domain: String        // light, switch, fan, cover, pico, bridge
     let area: String?
     let ct: Bool              // a Hue lamp that can be set to a white
-    let color: Bool           // a Hue lamp that can be set to a colour
+    let color: Bool           // a Hue lamp that can be set to a color
 
     init?(_ j: JSON) {
         guard let id = j["device_id"].string else { return nil }

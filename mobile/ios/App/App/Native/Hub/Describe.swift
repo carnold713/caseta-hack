@@ -40,7 +40,7 @@ extension HomeStore {
             case "color":
                 if a["follow"].bool == true { return "Sets \(t) to follow the day" }
                 if let k = a["kelvin"].int { return "Sets \(t) to \(k)K white" }
-                return "Sets \(t) to a colour"
+                return "Sets \(t) to a color"
             case "screen_sync":
                 switch a["op"].string { case "on": return "Switches the PC screen on"; case "off": return "Switches the PC screen off"; default: return "Switches the PC screen on or off" }
             case "delay":

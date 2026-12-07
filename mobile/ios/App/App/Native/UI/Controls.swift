@@ -245,7 +245,7 @@ struct DeviceTile: View {
         .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 24, style: .continuous), lit: on))
         .contextMenu {
             Button("Controls", systemImage: "slider.horizontal.3") { router.open(.light(device.id)) }
-            Button(home.isPinned("d:\(device.id)") ? "Remove from favourites" : "Add to favourites", systemImage: "star") { home.togglePin("d:\(device.id)") }
+            Button(home.isPinned("d:\(device.id)") ? "Remove from favorites" : "Add to favorites", systemImage: "star") { home.togglePin("d:\(device.id)") }
         }
         .accessibilityLabel("\(device.name), \(sub)")
     }
@@ -328,7 +328,7 @@ struct Pressable: ButtonStyle {
     }
 }
 
-/// A wide labelled button, like the pills along the bottom of a page
+/// A wide labeled button, like the pills along the bottom of a page
 struct PillButton: View {
     let title: String
     let symbol: String

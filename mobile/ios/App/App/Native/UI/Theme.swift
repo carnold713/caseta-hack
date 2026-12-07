@@ -15,7 +15,7 @@ enum Theme {
     static let text4 = Color(hex: 0xB9BFCA)
     static let teal = blue
     static let lutron = Color(hex: 0x4C8FE4)
-    /// the accent, and the colour of anything on
+    /// the accent, and the color of anything on
     static let copper = blue
     static let copperHi = Color(hex: 0x4D8DFF)
     static let copperLo = blueDeep
@@ -28,7 +28,7 @@ enum Theme {
     static let groupRadius: CGFloat = 22
     static let sheetRadius: CGFloat = 36
 
-    /// The colour a light gives off: its own colour, its white, or blue
+    /// The color a light gives off: its own color, its white, or blue
     static func glow(level: Int, kelvin: Int? = nil, hex: String? = nil) -> Color {
         if let hex, let c = Color(hexString: hex) { return c }
         if let k = kelvin { return Color(kelvin: k) }
@@ -46,7 +46,7 @@ extension Color {
         guard t.count == 6, let v = UInt32(t, radix: 16) else { return nil }
         self.init(hex: v)
     }
-    /// An approximate colour for a white temperature
+    /// An approximate color for a white temperature
     init(kelvin k: Int) {
         let t = Double(max(1000, min(10000, k))) / 100
         var r: Double, g: Double, b: Double
@@ -78,7 +78,7 @@ extension View {
                 .shadow(color: (glow ?? Color(hex: 0x1B2A4A)).opacity(glow == nil ? (pressed ? 0.03 : 0.07) : 0.3), radius: pressed ? 4 : 14, y: pressed ? 1 : 6)
         }
     }
-    /// A soft grey recess
+    /// A soft gray recess
     func well<S: InsettableShape>(_ shape: S, fill: Color = Theme.inset) -> some View {
         background { shape.fill(fill) }
     }

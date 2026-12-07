@@ -840,7 +840,7 @@ final class HomeStore {
 }
 
 private extension LightState {
-    /// this phone's level, with the bridge's colour
+    /// this phone's level, with the bridge's color
     func with(_ other: LightState?) -> LightState {
         guard let o = other else { return self }
         var s = o; s.level = level

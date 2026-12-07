@@ -302,7 +302,7 @@ struct HousePane: View {
             let favs = home.favorites.compactMap { k -> Device? in k.hasPrefix("d:") ? home.dev(String(k.dropFirst(2))) : nil }.filter { $0.domain != "pico" }
             if !favs.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Favourites").sectionTitle()
+                    Text("Favorites").sectionTitle()
                     LazyVGrid(columns: cols, spacing: 12) { ForEach(favs) { DeviceTile(device: $0) } }
                 }
             }

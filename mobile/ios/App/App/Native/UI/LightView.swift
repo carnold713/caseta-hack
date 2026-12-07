@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A light's own page: how bright, and the tank that sets it. Its white, its colour and a sleep timer are one tap
+/// A light's own page: how bright, and the tank that sets it. Its white, its color and a sleep timer are one tap
 /// down, on the pills under it. A fan shows its speeds; a shade, how open it is.
 struct LightView: View {
     @Environment(HomeStore.self) private var home
@@ -31,7 +31,7 @@ struct LightView: View {
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
-                        Button(home.isPinned("d:\(d.id)") ? "Remove from favourites" : "Add to favourites", systemImage: "star") { home.togglePin("d:\(d.id)") }
+                        Button(home.isPinned("d:\(d.id)") ? "Remove from favorites" : "Add to favorites", systemImage: "star") { home.togglePin("d:\(d.id)") }
                         Button("Rename", systemImage: "pencil") { newName = d.name; renaming = true }
                     } label: { Image(systemName: "ellipsis") }
                     .accessibilityLabel("More").tint(.white)
@@ -74,7 +74,7 @@ struct LampControls: View {
     var wide = false
     @State private var sheet: Extra?
 
-    enum Extra: String, Identifiable { case white, colour, timer; var id: String { rawValue } }
+    enum Extra: String, Identifiable { case white, color, timer; var id: String { rawValue } }
 
     var body: some View {
         let on = home.isOn(device.id)
@@ -104,7 +104,7 @@ struct LampControls: View {
             }
             HStack(spacing: 10) {
                 if device.ct { PillButton(title: "White", symbol: "sun.max") { sheet = .white } }
-                if device.color { PillButton(title: "Colour", symbol: "paintpalette") { sheet = .colour } }
+                if device.color { PillButton(title: "Color", symbol: "paintpalette") { sheet = .color } }
                 TimerPill(device: device) { sheet = .timer }
             }
           }
@@ -114,13 +114,13 @@ struct LampControls: View {
             VStack(alignment: .leading, spacing: 18) {
                 switch which {
                 case .white: WhiteControls(device: device)
-                case .colour: ColourControls(device: device)
+                case .color: ColorControls(device: device)
                 case .timer: SleepTimerControls(device: device)
                 }
                 Spacer(minLength: 0)
             }
             .padding(24).padding(.top, 8)
-            .presentationDetents([.height(which == .colour ? 320 : 260)])
+            .presentationDetents([.height(which == .color ? 320 : 260)])
             .presentationDragIndicator(.visible)
             .presentationBackground(Theme.bg)
             .presentationCornerRadius(Theme.sheetRadius)
@@ -174,14 +174,14 @@ struct WhiteControls: View {
     }
 }
 
-struct ColourControls: View {
+struct ColorControls: View {
     @Environment(HomeStore.self) private var home
     let device: Device
     @State private var color: Color = Theme.blue
     var body: some View {
         let hex = home.states[device.id]?.hex
         HStack {
-            Text("Colour").sectionTitle()
+            Text("Color").sectionTitle()
             Spacer()
             ColorPicker("", selection: $color, supportsOpacity: false).labelsHidden()
                 .onChange(of: color) { _, c in home.setColor(device.id, hex: c.hexString) }

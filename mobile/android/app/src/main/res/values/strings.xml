@@ -10,7 +10,7 @@
     <string name="wg_room">Room</string>
     <string name="wg_room_d">A room: on and off, and its lights a tap away</string>
     <string name="wg_light">Light</string>
-    <string name="wg_light_d">One light, in its own colour while it is on</string>
+    <string name="wg_light_d">One light, in its own color while it is on</string>
     <string name="wg_scenes">Scenes</string>
     <string name="wg_scenes_d">One to six scenes, a tap each</string>
     <string name="wg_house">Whole house</string>
@@ -25,8 +25,8 @@
     <string name="wg_routine_d">What runs next, with Skip tonight</string>
     <string name="wg_pinned">Pinned</string>
     <string name="wg_pinned_d">What is pinned on Home</string>
-    <string name="wg_colour">Colours</string>
-    <string name="wg_colour_d">Colours for a colour lamp, a tap each</string>
+    <string name="wg_colour">Colors</string>
+    <string name="wg_colour_d">Colors for a color lamp, a tap each</string>
     <string name="wg_dimmers">Dimmers</string>
     <string name="wg_dimmers_d">What is pinned on Home, each with its brightness</string>
 </resources>
