@@ -71,9 +71,9 @@ struct LevelSlider: View {
             Capsule().fill(Theme.inset)
             Capsule().fill(tint).frame(width: fill + pad * 2).opacity(shown > 0 ? 1 : 0)
             HStack {
-                Image(systemName: "sun.min.fill").foregroundStyle(shown > 14 ? Color.white.opacity(0.9) : Theme.text3)
+                Image(systemName: "sun.min.fill").foregroundStyle(shown > 14 ? tint.ink.opacity(0.9) : Theme.text3)
                 Spacer()
-                Image(systemName: "sun.max.fill").foregroundStyle(shown > 92 ? Color.white.opacity(0.9) : Theme.text4)
+                Image(systemName: "sun.max.fill").foregroundStyle(shown > 92 ? tint.ink.opacity(0.9) : Theme.text4)
             }
             .font(.system(size: 16, weight: .semibold)).padding(.horizontal, 20).allowsHitTesting(false)
             Circle().fill(.white)
@@ -108,7 +108,7 @@ struct LevelSlider: View {
                     Image(systemName: "arrowtriangle.up.fill")
                     Image(systemName: "arrowtriangle.down.fill")
                 }
-                .font(.system(size: 7, weight: .bold)).foregroundStyle(.white)
+                .font(.system(size: 7, weight: .bold)).foregroundStyle(shown > 0 ? tint.ink : .white)
             }
             .frame(width: r * 2, height: r * 2)
             .shadow(color: Color(hex: 0x0B1E4A).opacity(lifted ? 0.3 : 0.12), radius: lifted ? 10 : 4, y: lifted ? 5 : 2)
@@ -205,14 +205,17 @@ struct DeviceTile: View {
     var body: some View {
         let on = home.isOn(device.id)
         let st = home.states[device.id]
+        // a lit lamp's tile is the color the lamp is giving off, with words that read on it
+        let fill = home.tint(device.id)
+        let ink = fill.ink
         Button { home.toggleLight(device.id) } label: {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top) {
                     ArtImage(name: device.art(kind: home.lightKind(device.id)))
-                        .foregroundStyle(on ? Color.white : Theme.text2)
+                        .foregroundStyle(on ? ink : Theme.text2)
                         .frame(width: 26, height: 26)
                         .frame(width: 44, height: 44)
-                        .background(on ? Color.white.opacity(0.18) : Theme.inset, in: Circle())
+                        .background(on ? ink.opacity(0.14) : Theme.inset, in: Circle())
                         .keyframeAnimator(initialValue: 1.0, trigger: on) { v, k in v.scaleEffect(k) } keyframes: { _ in
                             SpringKeyframe(on ? 1.18 : 0.9, duration: 0.14)
                             SpringKeyframe(1.0, duration: 0.4, spring: .bouncy)
@@ -220,9 +223,9 @@ struct DeviceTile: View {
                     Spacer()
                     Button { router.open(.light(device.id)) } label: {
                         Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(on ? Color.white : Theme.text3)
+                            .foregroundStyle(on ? ink : Theme.text3)
                             .frame(width: 36, height: 36)
-                            .background(on ? Color.white.opacity(0.18) : Theme.inset, in: Circle())
+                            .background(on ? ink.opacity(0.14) : Theme.inset, in: Circle())
                             .frame(width: 44, height: 44, alignment: .topTrailing)
                             .contentShape(Rectangle())
                     }
@@ -231,18 +234,17 @@ struct DeviceTile: View {
                 }
                 Spacer(minLength: 0)
                 Text(device.name).font(.subheadline.weight(.bold)).lineLimit(2).multilineTextAlignment(.leading)
-                    .foregroundStyle(on ? Color.white : Theme.text1)
+                    .foregroundStyle(on ? ink : Theme.text1)
                 HStack(spacing: 5) {
-                    if let hex = st?.hex, on, let c = Color(hexString: hex) { Circle().fill(c).frame(width: 9, height: 9).overlay(Circle().strokeBorder(.white, lineWidth: 1)) }
-                    Text(sub).font(.caption).foregroundStyle(on ? Theme.tileOnMeta : Theme.text3)
+                    Text(sub).font(.caption).foregroundStyle(on ? ink.opacity(0.7) : Theme.text3)
                         .contentTransition(.numericText())
-                    if home.timerOn(device: device.id) != nil { Image(systemName: "timer").font(.caption2).foregroundStyle(on ? Theme.tileOnMeta : Theme.blue) }
+                    if home.timerOn(device: device.id) != nil { Image(systemName: "timer").font(.caption2).foregroundStyle(on ? ink.opacity(0.7) : Theme.blue) }
                 }
             }
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 132, alignment: .leading)
         }
-        .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 24, style: .continuous), lit: on))
+        .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 24, style: .continuous), lit: on, litFill: AnyShapeStyle(fill), glow: fill.isPale ? Color(hex: 0x8A6A2A) : fill))
         .contextMenu {
             Button("Controls", systemImage: "slider.horizontal.3") { router.open(.light(device.id)) }
             Button(home.isPinned("d:\(device.id)") ? "Remove from favorites" : "Add to favorites", systemImage: "star") { home.togglePin("d:\(device.id)") }
@@ -268,15 +270,16 @@ struct RoomCard: View {
 
     var body: some View {
         let on = home.roomOnCount(room.id) > 0
+        let tint = home.tint(of: home.roomLights(room.id).map(\.id))
         Button(action: action) {
             HStack(spacing: 14) {
                 Group {
                     if let art = Art.forRoom(room.name) { ArtImage(name: art) } else { Image(systemName: "square.split.bottomrightquarter").resizable().scaledToFit() }
                 }
-                .foregroundStyle(on ? Theme.blue : Theme.text3)
+                .foregroundStyle(on ? tint.ink : Theme.text3)
                 .frame(width: 26, height: 26)
                 .frame(width: 48, height: 48)
-                .background(on ? Theme.blueSoft : Theme.inset, in: Circle())
+                .background(on ? tint : Theme.inset, in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     Text(room.name).font(.body.weight(.bold)).foregroundStyle(Theme.text1).lineLimit(1)
                     Text(home.roomSummary(room.id)).font(.footnote).foregroundStyle(on ? Theme.blue : Theme.text3)

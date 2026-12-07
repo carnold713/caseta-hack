@@ -55,10 +55,46 @@ struct House: Codable, Equatable {
     var level: Int
     var levels: [String: Int]
     var at: Date
+    /// the color each light is giving off, as "#rrggbb" (its color, its white, or a warm white for a plain dimmer)
+    var tints: [String: String]?
 
     var summary: String { on == 0 ? "All off" : "\(on) on · \(level)%" }
 
     func roomIsOn(_ room: HomeModel.Room) -> Bool { room.lights.contains { (levels[$0] ?? 0) > 0 } }
+    /// The color a room is showing: its lit lights' colors, mixed
+    func roomTint(_ room: HomeModel.Room) -> (r: Double, g: Double, b: Double)? {
+        let on = room.lights.filter { (levels[$0] ?? 0) > 0 }.compactMap { tints?[$0] }.compactMap(LightTint.rgb)
+        guard !on.isEmpty else { return nil }
+        let n = Double(on.count)
+        return (on.map(\.r).reduce(0, +) / n, on.map(\.g).reduce(0, +) / n, on.map(\.b).reduce(0, +) / n)
+    }
+}
+
+/// The color a light gives off, worked out the same way in the app and in the widgets
+enum LightTint {
+    /// a plain dimmer has no color to report: the warm white of the bulb behind it
+    static let warm = "#ffd08a"
+    static func rgb(_ hex: String) -> (r: Double, g: Double, b: Double)? {
+        var t = hex; if t.hasPrefix("#") { t.removeFirst() }
+        guard t.count == 6, let v = UInt32(t, radix: 16) else { return nil }
+        return (Double((v >> 16) & 0xFF) / 255, Double((v >> 8) & 0xFF) / 255, Double(v & 0xFF) / 255)
+    }
+    static func hex(kelvin k: Int) -> String {
+        let t = Double(max(1000, min(10000, k))) / 100
+        var r: Double, g: Double, b: Double
+        if t <= 66 { r = 255; g = 99.47 * log(t) - 161.12 } else { r = 329.7 * pow(t - 60, -0.1332); g = 288.12 * pow(t - 60, -0.0755) }
+        if t >= 66 { b = 255 } else if t <= 19 { b = 0 } else { b = 138.52 * log(t - 10) - 305.04 }
+        func c(_ x: Double) -> Int { Int(max(0, min(255, x))) }
+        return String(format: "#%02x%02x%02x", c(r), c(g), c(b))
+    }
+    /// From a light's color as the hub reports it: {mode, hex, kelvin}
+    static func hex(mode: String?, hex h: String?, kelvin: Int?) -> String {
+        if mode == "xy", let h, rgb(h) != nil { return h }
+        if let kelvin { return hex(kelvin: kelvin) }
+        return warm
+    }
+    /// Dark words on a pale color, white on a deep one
+    static func isPale(_ c: (r: Double, g: Double, b: Double)) -> Bool { 0.299 * c.r + 0.587 * c.g + 0.114 * c.b > 0.62 }
 }
 
 /// The page's widget model (web/ui/widgetdata.js): only what the native side uses.

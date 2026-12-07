@@ -39,7 +39,11 @@ enum Dest: Hashable {
     case scene(String)
     case activity
     case devices
-    case web(String, String)     // a page of the web app kept for setup: route, title
+    // setting the house up, a level below Settings
+    case roomsManage, roomManage(String), deviceInfo(String)
+    case lightSets, lightSet(String)
+    case timing, evening, windDown, curve, followDay, whereHome
+    case lutron, hue, nanoleaf, addDevice, connector, backup
 }
 
 /// Where the app is: the section, each section's stack of pages, and, when the screen is wide enough for two panes,
@@ -82,6 +86,13 @@ final class Router {
         case "routine" where parts.count > 1: section = .routines; open(.routine(parts[1]))
         case "activity": section = .settings; paths[.settings] = [.activity]
         case "nightstand": nightstand = true
+        case "setup" where parts.count > 1:
+            let pages: [String: Dest] = ["rooms": .roomsManage, "sets": .lightSets, "timing": .timing, "evening": .evening, "winddown": .windDown, "curve": .curve,
+                                         "follow": .followDay, "where": .whereHome, "lutron": .lutron, "hue": .hue, "nanoleaf": .nanoleaf, "add": .addDevice,
+                                         "connector": .connector, "backup": .backup, "devices": .devices]
+            section = .settings
+            if parts[1] == "device", parts.count > 2 { paths[.settings] = [.devices, .deviceInfo(parts[2])] }
+            else if let d = pages[parts[1]] { paths[.settings] = [d] }
         default: section = .home
         }
     }

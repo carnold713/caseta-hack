@@ -1,5 +1,4 @@
 import SwiftUI
-import WebKit
 
 struct SettingsView: View {
     @Environment(HomeStore.self) private var home
@@ -14,7 +13,6 @@ struct SettingsView: View {
             Section {
                 LabeledContent("Name") { TextField("Home", text: $homeName).multilineTextAlignment(.trailing).onSubmit { home.setSetting("home_name", .s(homeName)) } }
                 LabeledContent("Connection") { HStack(spacing: 8) { ConnDot(); if home.conn == .ok { Text("Connected").foregroundStyle(Theme.text3) } } }
-                if let v = home.agentInfo["version"].string { LabeledContent("Home connector", value: "v\(v)") }
             } header: { Text("Home") }
 
             Section {
@@ -30,17 +28,27 @@ struct SettingsView: View {
             } header: { Text("Lights") }
 
             Section {
-                NavigationLink(value: Dest.remotes) { Label("Remotes", systemImage: "av.remote") }
+                NavigationLink(value: Dest.roomsManage) { Label("Rooms", systemImage: "square.grid.2x2") }
                 NavigationLink(value: Dest.devices) { Label("Devices", systemImage: "lightbulb.2") }
-                NavigationLink(value: Dest.activity) { Label("Activity", systemImage: "list.bullet.rectangle") }
-                Button { router.nightstand = true } label: { Label("Nightstand", systemImage: "moon.stars") }
-            }
+                NavigationLink(value: Dest.lightSets) { Label("Light sets", systemImage: "square.stack.3d.up") }
+                NavigationLink(value: Dest.remotes) { Label("Remotes", systemImage: "av.remote") }
+                NavigationLink(value: Dest.evening) { Label("Evening", systemImage: "moon.stars") }
+            } header: { Text("Your home") }
 
             Section {
-                NavigationLink(value: Dest.web("settings", "More settings")) { Label("More settings", systemImage: "slider.horizontal.3") }
-                NavigationLink(value: Dest.web("add", "Add a device")) { Label("Add a Lutron device", systemImage: "plus.circle") }
-                NavigationLink(value: Dest.web("routines/winddown", "Evening wind-down")) { Label("Evening wind-down", systemImage: "sunset") }
-            } header: { Text("Setup") } footer: { Text("Pairing Hue and Nanoleaf, adding devices, backups and the wind-down open the full setup pages.") }
+                NavigationLink(value: Dest.lutron) { LabeledContent { Text(lutronLine) } label: { Label("Lutron bridge", systemImage: "wave.3.right") } }
+                NavigationLink(value: Dest.hue) { LabeledContent { Text(home.agentInfo["hue"]["paired"].bool == true ? "Connected" : "Not set up") } label: { Label("Philips Hue", systemImage: "lightbulb.led") } }
+                NavigationLink(value: Dest.nanoleaf) { LabeledContent { Text(nanoleafLine) } label: { Label("Nanoleaf", systemImage: "hexagon") } }
+                NavigationLink(value: Dest.addDevice) { Label("Add a Lutron device", systemImage: "plus.circle") }
+            } header: { Text("Bridges") }
+
+            Section {
+                NavigationLink(value: Dest.whereHome) { LabeledContent { Text(home.settings["location"]["name"].string.flatMap { $0.isEmpty ? nil : $0 } ?? (home.settings["location"].isNull ? "Not set" : "Saved")) } label: { Label("Where the home is", systemImage: "location") } }
+                NavigationLink(value: Dest.timing) { Label("Press timing", systemImage: "hand.tap") }
+                NavigationLink(value: Dest.connector) { Label("Home connector", systemImage: "desktopcomputer") }
+                NavigationLink(value: Dest.backup) { Label("Back up and restore", systemImage: "externaldrive") }
+                NavigationLink(value: Dest.activity) { Label("Activity", systemImage: "list.bullet.rectangle") }
+            } header: { Text("More") }
 
             Section {
                 Button("Sign out", role: .destructive) { confirmSignOut = true }
@@ -60,6 +68,17 @@ struct SettingsView: View {
     }
 }
 
+extension SettingsView {
+    var lutronLine: String {
+        let n = home.devicesById.values.filter { !$0.isHue && !$0.isNanoleaf && $0.domain != "bridge" }.count
+        return "\(n) device\(n == 1 ? "" : "s")"
+    }
+    var nanoleafLine: String {
+        let n = home.agentInfo["nanoleaf"]["devices"].array.count
+        return n == 0 ? "Not set up" : "\(n) connected"
+    }
+}
+
 /// Every light, fan, shade and remote: rename, hide, or open
 struct DevicesView: View {
     @Environment(HomeStore.self) private var home
@@ -76,9 +95,12 @@ struct DevicesView: View {
                             }
                             .listRowBackground(Theme.surface)
                             .swipeActions {
-                                Button("Hide") {
-                                    home.editConfig { c in var s = c["settings"]; s["hidden_devices"] = .list(Array(Set(s["hidden_devices"].strings + [d.id]))); c["settings"] = s }
-                                }.tint(.gray)
+                                Button("Hide") { home.setHidden(d.id, true) }.tint(.gray)
+                                Button("About") { router.open(.deviceInfo(d.id)) }.tint(Theme.blue)
+                            }
+                            .contextMenu {
+                                Button("About and room", systemImage: "info.circle") { router.open(.deviceInfo(d.id)) }
+                                Button("Hide from the app", systemImage: "eye.slash") { home.setHidden(d.id, true) }
                             }
                         }
                     }
@@ -89,9 +111,9 @@ struct DevicesView: View {
                 SwiftUI.Section("Hidden") {
                     ForEach(hidden, id: \.self) { id in
                         HStack {
-                            Text(home.devicesById[id]?.name ?? id).foregroundStyle(Theme.text3)
+                            Text(home.anyDevice(id)?.name ?? id).foregroundStyle(Theme.text3)
                             Spacer()
-                            Button("Show") { home.editConfig { c in var s = c["settings"]; s["hidden_devices"] = .list(s["hidden_devices"].strings.filter { $0 != id }); c["settings"] = s } }
+                            Button("Show") { home.setHidden(id, false) }.buttonStyle(.borderless)
                         }
                         .listRowBackground(Theme.surface)
                     }
@@ -100,24 +122,8 @@ struct DevicesView: View {
         }
         .besideBar()
         .pushedSheet("Devices")
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { router.open(.addDevice) } label: { Image(systemName: "plus") }.tint(.white).accessibilityLabel("Add a Lutron device") } }
     }
 }
 
 /// A setup page of the web app, signed in, for what has no page of its own here yet
-struct WebPage: UIViewRepresentable {
-    let route: String
-    let title: String
-    func makeUIView(context: Context) -> WKWebView {
-        let cfg = WKWebViewConfiguration()
-        if let token = HubStore.token, let data = try? JSONSerialization.data(withJSONObject: [token]), let s = String(data: data, encoding: .utf8) {
-            cfg.userContentController.addUserScript(WKUserScript(source: "try{localStorage.setItem('token',\(s)[0]);localStorage.setItem('greeted','1')}catch(e){}", injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        }
-        let v = WKWebView(frame: .zero, configuration: cfg)
-        v.isOpaque = false
-        v.backgroundColor = UIColor(Color(hex: 0x101719))
-        v.scrollView.backgroundColor = UIColor(Color(hex: 0x101719))
-        if let base = HubStore.url, let u = URL(string: base + "/#" + route) { v.load(URLRequest(url: u)) }
-        return v
-    }
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
-}

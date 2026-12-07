@@ -41,13 +41,16 @@ enum HubClient {
         let states = snap["states"] as? [String: Any] ?? [:]
         var on = 0, sum = 0
         var levels: [String: Int] = [:]
+        var tints: [String: String] = [:]
         for (id, d) in devices {
             guard let d = d as? [String: Any], let domain = d["domain"] as? String, domain == "light" || domain == "switch" else { continue }
             let lv = ((states[id] as? [String: Any])?["level"] as? NSNumber)?.intValue ?? 0
             levels[id] = lv
+            let color = (states[id] as? [String: Any])?["color"] as? [String: Any]
+            tints[id] = LightTint.hex(mode: color?["mode"] as? String, hex: color?["hex"] as? String, kelvin: (color?["kelvin"] as? NSNumber)?.intValue)
             if lv > 0 { on += 1; sum += lv }
         }
-        let h = House(on: on, level: on == 0 ? 0 : Int((Double(sum) / Double(on)).rounded()), levels: levels, at: Date())
+        let h = House(on: on, level: on == 0 ? 0 : Int((Double(sum) / Double(on)).rounded()), levels: levels, at: Date(), tints: tints)
         HubStore.house = h
         return h
     }

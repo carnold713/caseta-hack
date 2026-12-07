@@ -23,6 +23,8 @@ final class HomeStore {
     private(set) var buttons: [RemoteButton] = []
     private(set) var lutronScenes: [LutronScene] = []
     private(set) var bridgeAreas: [String: String] = [:]
+    private(set) var rawDevices: [String: JSON] = [:]     // each device as the bridge lists it (serial, product)
+    private(set) var addState: JSON = .null               // the "Add a device" session: active, heard, log
     private(set) var states: [String: LightState] = [:]
     var config: JSON = .null
     private(set) var timers: [String: JSON] = [:]
@@ -198,6 +200,7 @@ final class HomeStore {
             agentInfo = m["agent"]["info"]
             activity = m["activity"].array
             sun = m["sun"]; nextRuns = m["next_runs"]
+            addState = m["add"]
             config = m["config"]; lastSaved = m["config"].data
             ready = true
             troubleSince = nil
@@ -226,6 +229,10 @@ final class HomeStore {
             sun = m["sun"]; nextRuns = m["next_runs"]
         case "button", "gesture":
             if let d = m["device_id"].string, let b = m["button_number"].int { live["\(d)/\(b)"] = Date() }
+        case "add_state":
+            addState = m["state"]
+        case "add_heard":
+            addState["heard"] = m["heard"]
         default: break
         }
     }
@@ -234,6 +241,7 @@ final class HomeStore {
         var ds: [String: Device] = [:]
         for (_, j) in inv["devices"].object { if let d = Device(j) { ds[d.id] = d } }
         devicesById = ds
+        rawDevices = inv["devices"].object
         buttons = inv["buttons"].object.values.compactMap { b in
             guard let d = b["device_id"].string, let n = b["button_number"].int else { return nil }
             return RemoteButton(deviceId: d, number: n)
@@ -309,9 +317,9 @@ final class HomeStore {
     struct Failure: LocalizedError { let message: String; init(_ m: String) { message = m }; var errorDescription: String? { message } }
 
     @discardableResult
-    func request(_ method: String, _ path: String, _ body: JSON?) async throws -> JSON {
+    func request(_ method: String, _ path: String, _ body: JSON?, timeout: TimeInterval = 15) async throws -> JSON {
         guard let url, let token, let u = URL(string: url + path) else { throw Failure("Signed out") }
-        var req = URLRequest(url: u, timeoutInterval: 15)
+        var req = URLRequest(url: u, timeoutInterval: timeout)
         req.httpMethod = method
         req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
         req.setValue("application/json", forHTTPHeaderField: "content-type")
@@ -435,19 +443,24 @@ final class HomeStore {
 
     // ---------- the config ----------
     /// Save the whole config, as the web app does after every change. The hub hands back what it kept.
-    func save() {
+    /// Saves the whole config and waits for the hub's answer
+    @discardableResult
+    func saveNow() async -> Bool {
         let body = config
-        Task {
-            do {
-                let r = try await request("PUT", "/api/config", body)
-                if !r["config"].isNull { config = r["config"]; lastSaved = r["config"].data }
-                publish(model: true)
-            } catch {
-                lastError = "Couldn't save. \(error.localizedDescription)"
-                if let d = lastSaved, let j = JSON.parse(d) { config = j }
-            }
+        do {
+            let r = try await request("PUT", "/api/config", body)
+            if !r["config"].isNull { config = r["config"]; lastSaved = r["config"].data }
+            publish(model: true)
+            return true
+        } catch {
+            lastError = "Couldn't save. \(error.localizedDescription)"
+            if let d = lastSaved, let j = JSON.parse(d) { config = j }
+            return false
         }
     }
+    func save() { Task { await saveNow() } }
+    /// One line said on the screen, the way a failed command is
+    func say(_ msg: String) { lastError = msg }
 
     func editConfig(_ change: (inout JSON) -> Void) {
         var c = config
@@ -827,14 +840,6 @@ final class HomeStore {
             s["device_names"] = names; c["settings"] = s
         }
     }
-    func renameRoom(_ id: String, _ name: String) {
-        editConfig { c in
-            var s = c["settings"]
-            s["rooms"] = .array(s["rooms"].array.map { var r = $0; if r["id"].string == id { r["name"] = .s(String(name.prefix(40))) }; return r })
-            c["settings"] = s
-        }
-    }
-
     func roomPhotoURL(_ rid: String) -> URL? {
         guard let r = appRooms.first(where: { $0["id"].string == rid }), let photo = r["photo"].string, let url, let token else { return nil }
         var c = URLComponents(string: url + "/api/roomphoto/" + rid)
@@ -853,6 +858,7 @@ final class HomeStore {
             var h = HubStore.house
             h.on = self.litLights.count; h.level = self.houseLevel
             h.levels = Dictionary(uniqueKeysWithValues: self.lamps.map { ($0.id, self.level($0.id)) })
+            h.tints = Dictionary(uniqueKeysWithValues: self.lamps.map { ($0.id, self.tintHex($0.id)) })
             h.at = Date()
             HubStore.house = h
             let rooms: [JSON] = self.rooms.map { r in ["id": .s(r.id), "name": .s(r.name), "lights": .list(self.roomLights(r.id).map(\.id))] }

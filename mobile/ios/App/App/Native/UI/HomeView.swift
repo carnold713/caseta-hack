@@ -250,6 +250,7 @@ struct LevelCard: View {
     let on: Bool
     let caption: String
     var dimmable = true
+    var tint: Color = Theme.blue
     var onBegin: () -> Void = {}
     var onChange: (Int) -> Void
 
@@ -261,7 +262,7 @@ struct LevelCard: View {
                     .contentTransition(.numericText()).animation(.snappy, value: level).animation(.snappy, value: on)
                 Text(caption).font(.subheadline).foregroundStyle(Theme.text3)
             }
-            if dimmable { LevelSlider(value: on ? level : 0, height: 64, onBegin: onBegin, onChange: onChange) }
+            if dimmable { LevelSlider(value: on ? level : 0, height: 64, tint: tint, onBegin: onBegin, onChange: onChange) }
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -282,6 +283,7 @@ struct HousePane: View {
         VStack(alignment: .leading, spacing: 26) {
             VStack(spacing: 12) {
                 LevelCard(level: home.houseLevel, on: lit > 0, caption: lit == 0 ? "Every light is off" : lit == 1 ? "1 light on" : "\(lit) lights on",
+                          tint: home.tint(of: home.lamps.map(\.id)),
                           onBegin: { start = Dictionary(uniqueKeysWithValues: home.houseLevelTargets.map { ($0, home.level($0)) }) },
                           onChange: { home.setLevels(key: "house", start: start, to: $0) })
                 GoodnightButton()
@@ -322,6 +324,7 @@ struct RoomPane: View {
                 LevelCard(level: home.roomLevel(roomId), on: onCount > 0,
                           caption: onCount == 0 ? "Lights off" : onCount == lights.count ? (lights.count == 1 ? "Light on" : "All \(lights.count) lights on") : "\(onCount) of \(lights.count) lights on",
                           dimmable: lights.contains(where: \.isDimmer),
+                          tint: home.tint(of: lights.map(\.id)),
                           onBegin: {
                               let lit = lights.filter { home.isOn($0.id) }
                               start = Dictionary(uniqueKeysWithValues: (lit.isEmpty ? lights : lit).map { ($0.id, home.level($0.id)) })

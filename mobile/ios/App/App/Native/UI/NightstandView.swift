@@ -11,7 +11,7 @@ struct NightstandView: View {
 
     private var target: String {
         // the light the person chose for the night light, else the bedroom's, else the house
-        if let id = home.settings["night_light"]["device_id"].string, home.dev(id) != nil { return "d:\(id)" }
+        if let id = home.settings["night_light"].string, home.dev(id) != nil { return "d:\(id)" }
         if let r = home.rooms.first(where: { $0.name.range(of: "bed", options: .caseInsensitive) != nil && !home.roomLights($0.id).isEmpty }) { return "a:\(r.id)" }
         return "h:all"
     }

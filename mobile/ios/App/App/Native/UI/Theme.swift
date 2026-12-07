@@ -55,6 +55,15 @@ extension Color {
         func c(_ x: Double) -> Double { max(0, min(255, x)) / 255 }
         self.init(.sRGB, red: c(r), green: c(g), blue: c(b))
     }
+    /// Whether dark words read better on it than white ones
+    var isPale: Bool {
+        let u = UIColor(self)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        u.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return 0.299 * r + 0.587 * g + 0.114 * b > 0.62
+    }
+    /// The color of words and icons drawn on it
+    var ink: Color { isPale ? Theme.text1 : .white }
     var hexString: String {
         let u = UIColor(self)
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0

@@ -4,6 +4,7 @@ import SwiftUI
 /// down, on the pills under it. A fan shows its speeds; a shade, how open it is.
 struct LightView: View {
     @Environment(HomeStore.self) private var home
+    @Environment(Router.self) private var router
     let deviceId: String
     @State private var renaming = false
     @State private var newName = ""
@@ -33,6 +34,8 @@ struct LightView: View {
                     Menu {
                         Button(home.isPinned("d:\(d.id)") ? "Remove from favorites" : "Add to favorites", systemImage: "star") { home.togglePin("d:\(d.id)") }
                         Button("Rename", systemImage: "pencil") { newName = d.name; renaming = true }
+                        RoomMoveMenu(deviceId: d.id) { Label("Move to room", systemImage: "arrow.right.square") }
+                        Button("About this \(d.domain == "fan" ? "fan" : d.domain == "cover" ? "shade" : "light")", systemImage: "info.circle") { router.open(.deviceInfo(d.id)) }
                     } label: { Image(systemName: "ellipsis") }
                     .accessibilityLabel("More").tint(.white)
                     if d.domain != "cover" {
@@ -83,14 +86,14 @@ struct LampControls: View {
         let layout = wide ? AnyLayout(HStackLayout(alignment: .center, spacing: 56)) : AnyLayout(VStackLayout(spacing: 28))
         layout {
           if wide && device.isDimmer {
-              LevelSlider(value: level, vertical: true, onChange: { home.setLevel(device.id, $0) })
+              LevelSlider(value: level, vertical: true, tint: home.tint(device.id), onChange: { home.setLevel(device.id, $0) })
                   .frame(width: 172, height: 340)
           }
           VStack(spacing: 28) {
             if device.isDimmer {
                 BigValue(value: on ? "\(level)%" : "Off", caption: "Brightness")
                 if !wide {
-                    LevelSlider(value: level, vertical: true, onChange: { home.setLevel(device.id, $0) })
+                    LevelSlider(value: level, vertical: true, tint: home.tint(device.id), onChange: { home.setLevel(device.id, $0) })
                         .frame(width: 172, height: 340)
                 }
             } else {
