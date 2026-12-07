@@ -20,7 +20,10 @@ struct CasetaWidgets: WidgetBundle {
 // ---------- the look ----------
 enum Look {
     static let background = Color(red: 15 / 255, green: 17 / 255, blue: 23 / 255)
-    static let amber = Color(red: 245 / 255, green: 185 / 255, blue: 66 / 255)
+    /// the app's blue, lightened so it reads on the dark card
+    static let amber = Color(red: 77 / 255, green: 141 / 255, blue: 255 / 255)
+    /// the fill of whatever is on, as in the app
+    static let lit = Color(red: 5 / 255, green: 96 / 255, blue: 253 / 255)
     static let tile = Color.white.opacity(0.08)
 }
 
@@ -95,6 +98,7 @@ struct HouseWidget: Widget {
 
 struct HouseView: View {
     @Environment(\.widgetFamily) var family
+    @Environment(\.widgetRenderingMode) private var mode
     let entry: HomeEntry
 
     var body: some View {
@@ -132,9 +136,13 @@ struct HouseView: View {
                     Button(intent: AllOffIntent()) {
                         Label("All off", systemImage: "power").font(.footnote.weight(.semibold)).frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(h.on > 0 ? Look.amber : Look.tile)
-                    .foregroundStyle(h.on > 0 ? .black : .white)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white)
+                    .frame(height: 34)
+                    .background {
+                        Capsule().fill(mode == .fullColor ? (h.on > 0 ? Look.lit : Look.tile) : Color.white.opacity(h.on > 0 ? 0.3 : 0.08))
+                            .widgetAccentable(h.on > 0)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
@@ -216,18 +224,26 @@ struct GridView: View {
 }
 
 struct Tile: View {
+    @Environment(\.widgetRenderingMode) private var mode
     let title: String
     let icon: String
     let lit: Bool
 
     var body: some View {
+        // Tinted and clear widgets draw every color as white at its own opacity, so a solid fill under dark text
+        // comes out as a blank white pill. The text stays white, and what is on is told by a stronger fill.
+        let full = mode == .fullColor
         HStack(spacing: 6) {
-            Image(systemName: icon).font(.footnote).foregroundStyle(lit ? .black : Look.amber)
-            Text(title).font(.footnote.weight(.medium)).lineLimit(1).foregroundStyle(lit ? .black : .white)
+            Image(systemName: icon).font(.footnote).foregroundStyle(lit || !full ? Color.white : Look.amber)
+            Text(title).font(.footnote.weight(.medium)).lineLimit(1).foregroundStyle(.white)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 10)
         .frame(height: 40)
-        .background(lit ? Look.amber : Look.tile, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(full ? (lit ? Look.lit : Look.tile) : Color.white.opacity(lit ? 0.3 : 0.08))
+                .widgetAccentable(lit)
+        }
     }
 }
