@@ -347,6 +347,7 @@ struct RoomPane: View {
                               start = Dictionary(uniqueKeysWithValues: (lit.isEmpty ? lights : lit).map { ($0.id, home.level($0.id)) })
                           },
                           onChange: { home.setLevels(key: "a:\(roomId)", start: start, to: $0) })
+                RoomLightKeys(lights: lights).padding(.top, -14)
             }
             let scenes = home.roomScenes(roomId)
             if !scenes.isEmpty {
@@ -533,6 +534,54 @@ struct ScenesRow: View {
                 }
                 .scrollIndicators(.hidden)
                 .padding(.horizontal, -24).contentMargins(.horizontal, 24, for: .scrollContent).padding(.vertical, -12)
+            }
+        }
+    }
+}
+
+
+/// Under a room's brightness: its lamps follow the day, and the whole room takes one color
+struct RoomLightKeys: View {
+    @Environment(HomeStore.self) private var home
+    @Environment(\.stage) private var stage
+    let lights: [Device]
+    @State private var picking = false
+
+    var body: some View {
+        let ct = lights.filter(\.ct).map(\.id)
+        let color = lights.filter(\.color).map(\.id)
+        if !ct.isEmpty || !color.isEmpty {
+            HStack(spacing: 10) {
+                if !ct.isEmpty {
+                    let all = ct.allSatisfy { home.isFollowing($0) }
+                    Button { home.setFollow(ct, !all); Haptics.play("success") } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: all ? "sun.max.fill" : "sun.max").font(.subheadline.weight(.semibold)).foregroundStyle(all ? stage.accent : Theme.text2)
+                            Text("Follow the day").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text1).lineLimit(1).minimumScaleFactor(0.8)
+                            Spacer(minLength: 4)
+                            TileSwitch(on: all, ink: stage.accent) { home.setFollow(ct, !all); Haptics.play("success") }.frame(height: 28)
+                        }
+                        .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 54)
+                    }
+                    .buttonStyle(KeyStyle(shape: Capsule()))
+                    .accessibilityLabel("Follow the day").accessibilityValue(all ? "On" : "Off")
+                }
+                if !color.isEmpty {
+                    PillButton(title: "Color", symbol: "paintpalette") { picking = true }
+                        .frame(maxWidth: ct.isEmpty ? .infinity : 120)
+                }
+            }
+            .sheet(isPresented: $picking) {
+                VStack(alignment: .leading, spacing: 18) {
+                    let lit = color.filter { home.isOn($0) }
+                    ColorControls(ids: lit.isEmpty ? color : lit)
+                    Spacer(minLength: 0)
+                }
+                .padding(24).padding(.top, 8)
+                .presentationDetents([.height(320)])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(stage.sheet)
+                .presentationCornerRadius(Theme.sheetRadius)
             }
         }
     }

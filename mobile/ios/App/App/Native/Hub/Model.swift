@@ -24,7 +24,11 @@ struct Device: Identifiable, Hashable {
         #else
         ct = Device.truthy(j["ct"])
         #endif
+        #if DEBUG
+        color = Device.truthy(j["color"]) || ProcessInfo.processInfo.environment["CASETA_FAKE_COLOR"] != nil
+        #else
         color = Device.truthy(j["color"])
+        #endif
     }
 
     static func truthy(_ v: JSON) -> Bool {

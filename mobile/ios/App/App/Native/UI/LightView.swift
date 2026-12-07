@@ -134,7 +134,7 @@ struct LampControls: View {
             VStack(alignment: .leading, spacing: 18) {
                 switch which {
                 case .white: WhiteControls(device: device)
-                case .color: ColorControls(device: device)
+                case .color: ColorControls(ids: [device.id])
                 case .timer: SleepTimerControls(device: device)
                 }
                 Spacer(minLength: 0)
@@ -195,19 +195,20 @@ struct WhiteControls: View {
 
 struct ColorControls: View {
     @Environment(HomeStore.self) private var home
-    let device: Device
+    /// one lamp, or a room's lamps taking a color together
+    let ids: [String]
     @State private var color: Color = Theme.blue
     var body: some View {
-        let hex = home.states[device.id]?.hex
+        let hex = ids.first.flatMap { home.states[$0]?.hex }
         HStack {
             Text("Color").sectionTitle()
             Spacer()
             ColorPicker("", selection: $color, supportsOpacity: false).labelsHidden()
-                .onChange(of: color) { _, c in home.setColor(device.id, hex: c.hexString) }
+                .onChange(of: color) { _, c in home.setColor(ids, hex: c.hexString) }
         }
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 6), spacing: 12) {
             ForEach(["#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#00c7be", "#30b0c7", "#007aff", "#5856d6", "#af52de", "#ff2d55", "#ff6b9a", "#ffd6a5"], id: \.self) { h in
-                Button { home.setColor(device.id, hex: h); Haptics.play("selection") } label: {
+                Button { home.setColor(ids, hex: h); Haptics.play("selection") } label: {
                     Circle().fill(Color(hexString: h)!).frame(height: 44)
                         .overlay(Circle().strokeBorder(.white, lineWidth: hex == h ? 3 : 0).padding(3))
                         .scaleEffect(hex == h ? 1.1 : 1).animation(.spring(response: 0.3, dampingFraction: 0.6), value: hex)
