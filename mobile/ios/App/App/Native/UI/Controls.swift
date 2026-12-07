@@ -120,6 +120,150 @@ struct LevelSlider: View {
     }
 }
 
+/// Brightness as a dial: an arc in the lamp's own color with a knob that rides it, the number in the middle. The
+/// knob goes where the finger is, ticks at every tenth and bumps at the ends; the middle is the power button.
+struct LevelDial: View {
+    var value: Int
+    var on: Bool
+    var tint: Color = Theme.blue
+    var caption = "Brightness"
+    var onChange: (Int) -> Void
+    var onPower: () -> Void
+
+    @State private var drag: Int?
+    @State private var lastTick = -1
+    private let width: CGFloat = 30
+
+    var body: some View {
+        GeometryReader { g in
+            let side = min(g.size.width, g.size.height)
+            let r = side / 2 - width / 2 - 14
+            let shown = drag ?? value
+            let lifted = drag != nil
+            let angle = Angle.degrees(135 + 270 * Double(shown) / 100)
+            ZStack {
+                // the ticks around the outside, lit as far as the level
+                ForEach(0..<28, id: \.self) { i in
+                    let lit = Double(i) / 27 * 100 <= Double(shown) && shown > 0
+                    Capsule().fill(lit ? tint : Theme.line)
+                        .frame(width: 2.5, height: i % 9 == 0 ? 10 : 6)
+                        .offset(y: -(side / 2 - 4))
+                        .rotationEffect(.degrees(225 + 270 * Double(i) / 27))
+                }
+                Circle().trim(from: 0, to: 0.75).stroke(Theme.inset, style: StrokeStyle(lineWidth: width, lineCap: .round))
+                    .rotationEffect(.degrees(135)).frame(width: r * 2, height: r * 2)
+                Circle().trim(from: 0, to: max(0.0001, 0.75 * Double(shown) / 100)).stroke(tint, style: StrokeStyle(lineWidth: width, lineCap: .round))
+                    .rotationEffect(.degrees(135)).frame(width: r * 2, height: r * 2)
+                    .opacity(shown > 0 ? 1 : 0)
+                    .shadow(color: tint.opacity(shown > 0 ? 0.35 : 0), radius: 14, y: 6)
+                Circle().fill(.white)
+                    .shadow(color: Color(hex: 0x0B1E4A).opacity(lifted ? 0.32 : 0.2), radius: lifted ? 10 : 4, y: lifted ? 5 : 2)
+                    .frame(width: width + 8, height: width + 8)
+                    .scaleEffect(lifted ? 1.15 : 1)
+                    .offset(x: r * cos(angle.radians), y: r * sin(angle.radians))
+                Button(action: onPower) {
+                    VStack(spacing: 2) {
+                        Text(shown > 0 ? "\(shown)%" : "Off").font(.system(size: 52, weight: .bold)).foregroundStyle(Theme.text1)
+                            .contentTransition(.numericText()).animation(.snappy, value: shown)
+                        Text(caption).font(.subheadline).foregroundStyle(Theme.text3)
+                        Image(systemName: "power").font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(on ? tint.ink : Theme.text3)
+                            .frame(width: 40, height: 40).background(on ? tint : Theme.inset, in: Circle())
+                            .padding(.top, 10)
+                    }
+                    .frame(width: max(0, r * 2 - width - 24), height: max(0, r * 2 - width - 24))
+                    .contentShape(Circle())
+                }
+                .buttonStyle(Pressable())
+                .accessibilityLabel(on ? "Turn off" : "Turn on")
+            }
+            .frame(width: g.size.width, height: g.size.height)
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: lifted)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { v in
+                        let c = CGPoint(x: g.size.width / 2, y: g.size.height / 2)
+                        if drag == nil {
+                            // only the ring takes the finger: the middle is the power button's
+                            let d = hypot(v.startLocation.x - c.x, v.startLocation.y - c.y)
+                            guard d > r - width - 6 else { return }
+                            lastTick = value / 10; Haptics.play("light")
+                        }
+                        var a = atan2(v.location.y - c.y, v.location.x - c.x) * 180 / .pi
+                        a = (a - 135).truncatingRemainder(dividingBy: 360); if a < 0 { a += 360 }
+                        // the gap at the bottom belongs to whichever end is nearer
+                        let t = a <= 270 ? a / 270 : (a > 315 ? 0 : 1)
+                        let n = Int((t * 100).rounded())
+                        // the knob never leaps across the gap from one end to the other
+                        if let d = drag, abs(n - d) > 60 { return }
+                        if n / 10 != lastTick { lastTick = n / 10; Haptics.play(n == 0 || n == 100 ? "medium" : "selection") }
+                        if n != drag { drag = n; onChange(n) }
+                    }
+                    .onEnded { _ in withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { drag = nil } }
+            )
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Brightness")
+        .accessibilityValue("\(value)%")
+        .accessibilityAdjustableAction { dir in onChange(max(0, min(100, value + (dir == .increment ? 10 : -10)))) }
+    }
+}
+
+/// Warm, Natural, Cool: the three whites a lamp is asked for most, one tap away
+struct WhitePresets: View {
+    /// the white showing now, if the lamps report one
+    var kelvin: Int?
+    var onPick: (Int) -> Void
+    static let all: [(name: String, symbol: String, kelvin: Int)] = [("Warm", "flame.fill", 2700), ("Natural", "sun.max.fill", 4000), ("Cool", "snowflake", 6000)]
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(Self.all, id: \.kelvin) { p in
+                let sel = kelvin.map { abs($0 - p.kelvin) <= 350 } ?? false
+                Button { onPick(p.kelvin); Haptics.play("selection") } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: p.symbol).font(.footnote.weight(.semibold)).foregroundStyle(sel ? Color(kelvin: p.kelvin).ink : Theme.text3)
+                        Text(p.name).font(.subheadline.weight(.semibold)).foregroundStyle(sel ? Color(kelvin: p.kelvin).ink : Theme.text2)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(sel ? AnyShapeStyle(Color(kelvin: p.kelvin)) : AnyShapeStyle(Color.clear), in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(Pressable())
+                .accessibilityLabel("\(p.name) white")
+                .accessibilityAddTraits(sel ? .isSelected : [])
+            }
+        }
+        .padding(5)
+        .background(Theme.inset, in: Capsule())
+        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: kelvin)
+    }
+}
+
+/// The switch on a tile: a small pill whose knob slides across when the light comes on
+struct TileSwitch: View {
+    var on: Bool
+    var ink: Color
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Capsule().fill(on ? ink.opacity(0.22) : Theme.inset)
+                .frame(width: 46, height: 28)
+                .overlay(alignment: on ? .trailing : .leading) {
+                    Circle().fill(on ? ink : Color.white).frame(width: 22, height: 22).padding(3)
+                        .shadow(color: Color(hex: 0x0B1E4A).opacity(0.18), radius: 2, y: 1)
+                }
+                .animation(.spring(response: 0.28, dampingFraction: 0.7), value: on)
+                .frame(width: 52, height: 44, alignment: .topTrailing)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.6), trigger: on)
+    }
+}
+
 /// The blue in the tank: level across, dipping in a soft cup under the handle
 struct TankFill: Shape {
     var surface: CGFloat
@@ -208,7 +352,8 @@ struct DeviceTile: View {
         // a lit lamp's tile is the color the lamp is giving off, with words that read on it
         let fill = home.tint(device.id)
         let ink = fill.ink
-        Button { home.toggleLight(device.id) } label: {
+        // the tile opens the light's own controls; its switch turns it on and off
+        Button { router.open(.light(device.id)) } label: {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top) {
                     ArtImage(name: device.art(kind: home.lightKind(device.id)))
@@ -221,16 +366,13 @@ struct DeviceTile: View {
                             SpringKeyframe(1.0, duration: 0.4, spring: .bouncy)
                         }
                     Spacer()
-                    Button { router.open(.light(device.id)) } label: {
-                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(on ? ink : Theme.text3)
-                            .frame(width: 36, height: 36)
-                            .background(on ? ink.opacity(0.14) : Theme.inset, in: Circle())
-                            .frame(width: 44, height: 44, alignment: .topTrailing)
-                            .contentShape(Rectangle())
+                    if device.domain == "cover" {
+                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.text3)
+                            .frame(width: 36, height: 36).background(Theme.inset, in: Circle())
+                    } else {
+                        TileSwitch(on: on, ink: ink) { home.toggleLight(device.id) }
+                            .accessibilityLabel(on ? "Turn \(device.name) off" : "Turn \(device.name) on")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(device.name) controls")
                 }
                 Spacer(minLength: 0)
                 Text(device.name).font(.subheadline.weight(.bold)).lineLimit(2).multilineTextAlignment(.leading)
@@ -246,7 +388,7 @@ struct DeviceTile: View {
         }
         .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 24, style: .continuous), lit: on, litFill: AnyShapeStyle(fill), glow: fill.isPale ? Color(hex: 0x8A6A2A) : fill))
         .contextMenu {
-            Button("Controls", systemImage: "slider.horizontal.3") { router.open(.light(device.id)) }
+            Button(on ? "Turn off" : "Turn on", systemImage: "power") { home.toggleLight(device.id) }
             Button(home.isPinned("d:\(device.id)") ? "Remove from favorites" : "Add to favorites", systemImage: "star") { home.togglePin("d:\(device.id)") }
         }
         .accessibilityLabel("\(device.name), \(sub)")

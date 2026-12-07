@@ -38,7 +38,7 @@ struct LightView: View {
                         Button("About this \(d.domain == "fan" ? "fan" : d.domain == "cover" ? "shade" : "light")", systemImage: "info.circle") { router.open(.deviceInfo(d.id)) }
                     } label: { Image(systemName: "ellipsis") }
                     .accessibilityLabel("More").tint(.white)
-                    if d.domain != "cover" {
+                    if d.domain != "cover" && !d.isDimmer {
                         Button { home.toggleLight(d.id) } label: { Image(systemName: on ? "power.circle.fill" : "power") }
                             .accessibilityLabel(on ? "Turn off" : "Turn on").tint(.white)
                     }
@@ -82,31 +82,30 @@ struct LampControls: View {
     var body: some View {
         let on = home.isOn(device.id)
         let level = home.level(device.id)
-        // on a wide page the tank stands on the left, the number and the pills to its right
+        // on a wide page the dial stands on the left, the whites and the pills to its right
         let layout = wide ? AnyLayout(HStackLayout(alignment: .center, spacing: 56)) : AnyLayout(VStackLayout(spacing: 28))
+        let dial = LevelDial(value: level, on: on, tint: home.tint(device.id), caption: home.roomName(home.roomId(of: device)),
+                             onChange: { home.setLevel(device.id, $0) }, onPower: { home.toggleLight(device.id) })
+            .frame(maxWidth: 320)
         layout {
-          if wide && device.isDimmer {
-              LevelSlider(value: level, vertical: true, tint: home.tint(device.id), onChange: { home.setLevel(device.id, $0) })
-                  .frame(width: 172, height: 340)
-          }
-          VStack(spacing: 28) {
+          if wide && device.isDimmer { dial.frame(width: 320) }
+          VStack(spacing: 24) {
             if device.isDimmer {
-                BigValue(value: on ? "\(level)%" : "Off", caption: "Brightness")
-                if !wide {
-                    LevelSlider(value: level, vertical: true, tint: home.tint(device.id), onChange: { home.setLevel(device.id, $0) })
-                        .frame(width: 172, height: 340)
-                }
+                if !wide { dial.padding(.top, 4) }
             } else {
                 BigValue(value: on ? "On" : "Off", caption: home.roomName(home.roomId(of: device)))
                 Button { home.toggleLight(device.id) } label: {
-                    Image(systemName: "power").font(.system(size: 54, weight: .bold)).foregroundStyle(on ? Color.white : Theme.text3)
+                    Image(systemName: "power").font(.system(size: 54, weight: .bold)).foregroundStyle(on ? home.tint(device.id).ink : Theme.text3)
                         .frame(width: 172, height: 172)
                 }
-                .buttonStyle(KeyStyle(shape: Circle(), lit: on))
+                .buttonStyle(KeyStyle(shape: Circle(), lit: on, litFill: AnyShapeStyle(home.tint(device.id)), glow: home.tint(device.id).isPale ? Color(hex: 0x8A6A2A) : home.tint(device.id)))
                 .padding(.vertical, 40)
             }
+            if device.ct {
+                WhitePresets(kelvin: on ? home.states[device.id]?.kelvin : nil) { home.setColor(device.id, kelvin: $0) }
+            }
             HStack(spacing: 10) {
-                if device.ct { PillButton(title: "White", symbol: "sun.max") { sheet = .white } }
+                if device.ct { PillButton(title: "Whites", symbol: "sun.max") { sheet = .white } }
                 if device.color { PillButton(title: "Color", symbol: "paintpalette") { sheet = .color } }
                 TimerPill(device: device) { sheet = .timer }
             }

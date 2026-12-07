@@ -19,7 +19,11 @@ struct Device: Identifiable, Hashable {
         type = j["type"].string ?? ""
         domain = j["domain"].string ?? "light"
         area = j["area"].string
+        #if DEBUG
+        ct = Device.truthy(j["ct"]) || ProcessInfo.processInfo.environment["CASETA_FAKE_CT"] != nil   // the simulator rig has no lamp that changes its white
+        #else
         ct = Device.truthy(j["ct"])
+        #endif
         color = Device.truthy(j["color"])
     }
 

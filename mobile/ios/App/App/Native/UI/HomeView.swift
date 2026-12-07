@@ -251,6 +251,9 @@ struct LevelCard: View {
     let caption: String
     var dimmable = true
     var tint: Color = Theme.blue
+    /// when some of the lamps can change their white: the white showing, and what a preset does
+    var kelvin: Int? = nil
+    var onWhite: ((Int) -> Void)? = nil
     var onBegin: () -> Void = {}
     var onChange: (Int) -> Void
 
@@ -263,6 +266,7 @@ struct LevelCard: View {
                 Text(caption).font(.subheadline).foregroundStyle(Theme.text3)
             }
             if dimmable { LevelSlider(value: on ? level : 0, height: 64, tint: tint, onBegin: onBegin, onChange: onChange) }
+            if let onWhite { WhitePresets(kelvin: on ? kelvin : nil, onPick: onWhite) }
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -325,6 +329,11 @@ struct RoomPane: View {
                           caption: onCount == 0 ? "Lights off" : onCount == lights.count ? (lights.count == 1 ? "Light on" : "All \(lights.count) lights on") : "\(onCount) of \(lights.count) lights on",
                           dimmable: lights.contains(where: \.isDimmer),
                           tint: home.tint(of: lights.map(\.id)),
+                          kelvin: lights.first { $0.ct && home.isOn($0.id) }.flatMap { home.states[$0.id]?.kelvin },
+                          onWhite: lights.contains(where: \.ct) ? { k in
+                              let lit = lights.filter { $0.ct && home.isOn($0.id) }
+                              for d in (lit.isEmpty ? lights.filter(\.ct) : lit) { home.setColor(d.id, kelvin: k) }
+                          } : nil,
                           onBegin: {
                               let lit = lights.filter { home.isOn($0.id) }
                               start = Dictionary(uniqueKeysWithValues: (lit.isEmpty ? lights : lit).map { ($0.id, home.level($0.id)) })
