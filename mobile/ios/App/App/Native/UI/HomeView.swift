@@ -340,7 +340,7 @@ struct RoomPane: View {
                           kelvin: lights.first { $0.ct && home.isOn($0.id) }.flatMap { home.states[$0.id]?.kelvin },
                           onWhite: lights.contains(where: \.ct) ? { k in
                               let lit = lights.filter { $0.ct && home.isOn($0.id) }
-                              for d in (lit.isEmpty ? lights.filter(\.ct) : lit) { home.setColor(d.id, kelvin: k) }
+                              home.setColor((lit.isEmpty ? lights.filter(\.ct) : lit).map(\.id), kelvin: k)
                           } : nil,
                           onBegin: {
                               let lit = lights.filter { home.isOn($0.id) }

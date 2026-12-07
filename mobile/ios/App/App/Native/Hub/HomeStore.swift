@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 import UIKit
 import WidgetKit
 
@@ -41,6 +42,8 @@ final class HomeStore {
     private var truth: [String: LightState] = [:]
     private var expect: [String: (level: Int, until: Date, slider: Bool)] = [:]
     private var settleTask: Task<Void, Never>?
+    private var expectColor: [String: (kelvin: Int?, hex: String?, until: Date)] = [:]
+    private var colorSettle: Task<Void, Never>?
 
     private var socket: URLSessionWebSocketTask?
     private var socketGen = 0
@@ -256,15 +259,20 @@ final class HomeStore {
     }
 
     // One report for one light: the truth, and shown unless this phone is holding the light where it is going.
-    private func heard(_ id: String, _ st: LightState) {
-        truth[id] = st
+    private func heard(_ id: String, _ heardState: LightState) {
+        truth[id] = heardState
+        var st = heardState
+        if let c = expectColor[id], c.until > Date() { st.kelvin = c.kelvin; st.hex = c.hex }
         if let e = expect[id], e.until > Date() {
             if !e.slider && reached(id, e.level, st) { expect[id]?.until = min(e.until, Date().addingTimeInterval(0.5)); planSettle() }
             states[id] = LightState(level: states[id]?.level ?? e.level).with(st)
             return
         }
         expect[id] = nil
-        if states[id] != st { states[id] = st }
+        guard let was = states[id] else { states[id] = st; return }
+        if was == st { return }
+        // a color that changed somewhere else (a scene, another phone) fades over; a level lands as it is
+        if was.kelvin != st.kelvin || was.hex != st.hex { withAnimation(.easeInOut(duration: 0.35)) { states[id] = st } } else { states[id] = st }
     }
 
     private func reached(_ id: String, _ level: Int, _ st: LightState) -> Bool {
@@ -283,7 +291,10 @@ final class HomeStore {
             let now = Date()
             for (id, e) in self.expect where e.until <= now {
                 self.expect[id] = nil
-                if !e.slider, let t = self.truth[id], self.states[id] != t { self.states[id] = t }
+                if !e.slider, var t = self.truth[id] {
+                    if let c = self.expectColor[id], c.until > now { t.kelvin = c.kelvin; t.hex = c.hex }
+                    if self.states[id] != t { self.states[id] = t }
+                }
             }
             self.planSettle()
             self.publish(model: false)
@@ -426,18 +437,46 @@ final class HomeStore {
         slide(key: "levels:\(key)", ["type": "levels", "levels": .object(out.mapValues { .n($0) }), "fade": 0], levels: out)
     }
 
-    func setColor(_ id: String, kelvin: Int? = nil, hex: String? = nil) {
-        var a: JSON = ["type": "color", "target": .s("d:\(id)"), "fade": 0]
-        if let kelvin { a["kelvin"] = .n(kelvin) }
-        if let hex { a["hex"] = .s(hex) }
-        if var st = states[id] { st.kelvin = kelvin; st.hex = hex; states[id] = st }
-        latest["color:\(id)"] = a
-        let key = "color:\(id)"
-        guard !inflight.contains(key) else { return }
-        inflight.insert(key)
-        Task {
-            while let next = latest.removeValue(forKey: key) { _ = await run(next) }
-            inflight.remove(key)
+    func setColor(_ id: String, kelvin: Int? = nil, hex: String? = nil) { setColor([id], kelvin: kelvin, hex: hex) }
+
+    /// Several lamps take a white or a color together. They are all shown in it at once, in one soft step, and held
+    /// there while the bridge catches up, so its reports (one lamp at a time, some of them mid fade) do not show.
+    func setColor(_ ids: [String], kelvin: Int? = nil, hex: String? = nil) {
+        showColors(Dictionary(uniqueKeysWithValues: ids.map { ($0, (kelvin, hex)) }), hold: 4)
+        for id in ids {
+            var a: JSON = ["type": "color", "target": .s("d:\(id)"), "fade": 0]
+            if let kelvin { a["kelvin"] = .n(kelvin) }
+            if let hex { a["hex"] = .s(hex) }
+            let key = "color:\(id)"
+            latest[key] = a
+            guard !inflight.contains(key) else { continue }
+            inflight.insert(key)
+            Task {
+                while let next = latest.removeValue(forKey: key) { _ = await run(next) }
+                inflight.remove(key)
+            }
+        }
+    }
+
+    /// Show these lamps in the colors they are about to take, all in one soft step, and hold them there
+    private func showColors(_ colors: [String: (kelvin: Int?, hex: String?)], hold: Double) {
+        guard !colors.isEmpty else { return }
+        let until = Date().addingTimeInterval(hold)
+        withAnimation(.easeInOut(duration: 0.35)) {
+            for (id, c) in colors {
+                expectColor[id] = (c.kelvin, c.hex, until)
+                if var st = states[id] { st.kelvin = c.kelvin; st.hex = c.hex; if states[id] != st { states[id] = st } }
+            }
+        }
+        colorSettle?.cancel()
+        colorSettle = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(hold + 0.05))
+            guard !Task.isCancelled, let self else { return }
+            withAnimation(.easeInOut(duration: 0.35)) {
+                for id in self.expectColor.keys { if let t = self.truth[id], self.expect[id] == nil, self.states[id] != t { self.states[id] = t } }
+                self.expectColor = [:]
+            }
+            self.publish(model: false)
         }
     }
 
@@ -585,6 +624,9 @@ final class HomeStore {
     func runScene(_ p: Scene) {
         if let a = p.area { lastRun[a] = p.id }
         Haptics.play("medium")
+        var colors: [String: (kelvin: Int?, hex: String?)] = [:]
+        for (id, v) in p.levels where v["kelvin"].int != nil || v["hex"].string != nil { colors[id] = (v["kelvin"].int, v["hex"].string) }
+        showColors(colors, hold: (p.fade ?? 0.5) + 4)
         turn(["type": "preset", "preset_id": .s(p.id)])
     }
     func runLutronScene(_ s: LutronScene) {
