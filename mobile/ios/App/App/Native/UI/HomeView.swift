@@ -340,7 +340,7 @@ struct RoomPane: View {
                           caption: onCount == 0 ? "Lights off" : onCount == lights.count ? (lights.count == 1 ? "Light on" : "All \(lights.count) lights on") : "\(onCount) of \(lights.count) lights on",
                           dimmable: lights.contains(where: \.isDimmer),
                           tint: home.tint(of: lights.map(\.id)).staged,
-                          kelvin: lights.first { $0.ct && home.isOn($0.id) }.flatMap { home.states[$0.id]?.kelvin },
+                          kelvin: lights.first { $0.ct && home.isOn($0.id) && !home.isFollowing($0.id) }.flatMap { home.states[$0.id]?.kelvin },
                           onWhite: lights.contains(where: \.ct) ? { k in
                               let lit = lights.filter { $0.ct && home.isOn($0.id) }
                               home.setColor((lit.isEmpty ? lights.filter(\.ct) : lit).map(\.id), kelvin: k)
@@ -581,7 +581,7 @@ struct RoomLightKeys: View {
                     Spacer(minLength: 0)
                 }
                 .padding(24).padding(.top, 8)
-                .presentationDetents([.height(320)])
+                .presentationDetents([.height(440)])
                 .presentationDragIndicator(.visible)
                 .presentationBackground(stage.sheet)
                 .presentationCornerRadius(Theme.sheetRadius)

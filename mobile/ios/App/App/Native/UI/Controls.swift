@@ -5,6 +5,7 @@ import SwiftUI
 /// at the ends, and says the number while it moves. Sends as it moves (the store keeps one command in flight and
 /// the newest value next).
 struct LevelSlider: View {
+    @Environment(\.stage) private var stage
     var value: Int
     var height: CGFloat = 60
     var vertical = false
@@ -83,7 +84,7 @@ struct LevelSlider: View {
         let knob = size.height - pad * 2
         let fill = knob + (size.width - pad * 2 - knob) * CGFloat(shown) / 100
         return ZStack(alignment: .leading) {
-            Capsule().fill(Theme.inset)
+            Capsule().fill(shown > 0 ? tint.mixed(with: .white, 0.55) : stage.soft.mixed(with: .white, 0.3))
             Capsule().fill(tint).frame(width: fill + pad * 2).opacity(shown > 0 ? 1 : 0)
             HStack {
                 Image(systemName: "sun.min.fill").foregroundStyle(shown > 14 ? tint.ink.opacity(0.9) : Theme.text3)
@@ -138,6 +139,7 @@ struct LevelSlider: View {
 /// Brightness as a dial: an arc in the lamp's own color with a knob that rides it, the number in the middle. The
 /// knob goes where the finger is, ticks at every tenth and bumps at the ends; the middle is the power button.
 struct LevelDial: View {
+    @Environment(\.stage) private var stage
     var value: Int
     var on: Bool
     var tint: Color = Theme.blue
@@ -184,7 +186,7 @@ struct LevelDial: View {
                         .offset(y: -(side / 2 - 4))
                         .rotationEffect(.degrees(225 + 270 * Double(i) / 27))
                 }
-                Circle().trim(from: 0, to: 0.75).stroke(Theme.inset, style: StrokeStyle(lineWidth: width, lineCap: .round))
+                Circle().trim(from: 0, to: 0.75).stroke(shown > 0 ? tint.mixed(with: .white, 0.55) : stage.soft.mixed(with: .white, 0.3), style: StrokeStyle(lineWidth: width, lineCap: .round))
                     .rotationEffect(.degrees(135)).frame(width: r * 2, height: r * 2)
                 Circle().trim(from: 0, to: max(0.0001, 0.75 * Double(shown) / 100)).stroke(tint, style: StrokeStyle(lineWidth: width, lineCap: .round))
                     .rotationEffect(.degrees(135)).frame(width: r * 2, height: r * 2)

@@ -78,7 +78,7 @@ struct LampControls: View {
     var wide = false
     @State private var sheet: Extra?
 
-    enum Extra: String, Identifiable { case white, color, timer; var id: String { rawValue } }
+    enum Extra: String, Identifiable { case white, color, effects, timer; var id: String { rawValue } }
 
     var body: some View {
         let on = home.isOn(device.id)
@@ -120,11 +120,14 @@ struct LampControls: View {
                     .padding(.horizontal, 14).padding(.vertical, 10)
                 }
                 .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 24, style: .continuous)))
-                WhitePresets(kelvin: on ? home.states[device.id]?.kelvin : nil) { home.setColor(device.id, kelvin: $0) }
+                WhitePresets(kelvin: on && !following ? home.states[device.id]?.kelvin : nil) { home.setColor(device.id, kelvin: $0) }
             }
-            HStack(spacing: 10) {
+            // the looks a lamp has, then its timer; four of them stand two by two
+            let many = device.ct && device.color && !device.effects.isEmpty
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: many ? 2 : [device.ct, device.color, !device.effects.isEmpty].filter { $0 }.count + 1), spacing: 10) {
                 if device.ct { PillButton(title: "Whites", symbol: "sun.max") { sheet = .white } }
-                if device.color { PillButton(title: "Color", symbol: "paintpalette") { sheet = .color } }
+                if device.color { PillButton(title: device.segments > 1 ? "Colors" : "Color", symbol: "paintpalette") { sheet = .color } }
+                if !device.effects.isEmpty { PillButton(title: "Effects", symbol: "sparkles", prominent: home.states[device.id]?.effect != nil && on) { sheet = .effects } }
                 TimerPill(device: device) { sheet = .timer }
             }
           }
@@ -135,12 +138,13 @@ struct LampControls: View {
                 switch which {
                 case .white: WhiteControls(device: device)
                 case .color: ColorControls(ids: [device.id])
+                case .effects: EffectControls(device: device)
                 case .timer: SleepTimerControls(device: device)
                 }
                 Spacer(minLength: 0)
             }
             .padding(24).padding(.top, 8)
-            .presentationDetents([.height(which == .color ? 320 : 260)])
+            .presentationDetents([.height(which == .color ? (device.segments > 1 ? 520 : 440) : which == .white ? 370 : which == .effects ? 366 : 260)])
             .presentationDragIndicator(.visible)
             .presentationBackground(stage.sheet)
             .presentationCornerRadius(Theme.sheetRadius)
@@ -172,24 +176,41 @@ struct TimerPill: View {
 struct WhiteControls: View {
     @Environment(HomeStore.self) private var home
     let device: Device
-    @State private var kelvin: Double = 2700
+    @State private var picked: Int?
     var body: some View {
-        HStack { Text("White").sectionTitle(); Spacer(); Text("\(Int(kelvin))K").font(.subheadline).foregroundStyle(Theme.text3).monospacedDigit() }
-        Slider(value: $kelvin, in: 2200...6500, step: 100) { editing in if !editing { home.setColor(device.id, kelvin: Int(kelvin)) } }
-        HStack(spacing: 8) {
-            ForEach([("Candle", 2200), ("Warm", 2700), ("Soft", 3500), ("Day", 5000), ("Cool", 6500)], id: \.1) { name, k in
-                let sel = abs(Int(kelvin) - k) < 100
-                Button { kelvin = Double(k); home.setColor(device.id, kelvin: k); Haptics.play("selection") } label: {
-                    VStack(spacing: 6) {
-                        Circle().fill(Color(kelvin: k)).frame(width: 40, height: 40)
-                            .overlay(Circle().strokeBorder(sel ? Color.accentColor : Theme.line, lineWidth: sel ? 3 : 1))
-                            .scaleEffect(sel ? 1.1 : 1).animation(.spring(response: 0.3, dampingFraction: 0.6), value: sel)
-                        Text(name).font(.caption.weight(sel ? .bold : .regular)).foregroundStyle(sel ? Theme.text1 : Theme.text3)
-                    }
-                }.buttonStyle(.plain).frame(maxWidth: .infinity)
+        let on = home.isOn(device.id)
+        let k = picked ?? home.states[device.id]?.kelvin
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("White").sectionTitle()
+            Spacer()
+            if let k {
+                Circle().fill(Color(kelvin: k)).frame(width: 12, height: 12).overlay(Circle().strokeBorder(Theme.line, lineWidth: 1))
+                Text(Whites.name(k)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text1)
+                Text(verbatim: "\(k)K").font(.subheadline).foregroundStyle(Theme.text3).monospacedDigit()
             }
         }
-        .onAppear { if let k = home.states[device.id]?.kelvin { kelvin = Double(k) } }
+        SkyWhite(kelvin: k, lit: on, outside: Whites.now(sunrise: home.sun["sunrise"].string, sunset: home.sun["sunset"].string)) { kk in
+            picked = kk; home.setColor(device.id, kelvin: kk)
+        }
+        GlassGroup {
+            HStack(spacing: 6) {
+                ForEach(Whites.named, id: \.kelvin) { n in
+                    let sel = !home.isFollowing(device.id) && (k.map { abs($0 - n.kelvin) <= 60 } ?? false)
+                    let fill = Color(kelvin: n.kelvin)
+                    Button { picked = n.kelvin; home.setColor(device.id, kelvin: n.kelvin); Haptics.play("selection") } label: {
+                        Text(n.name).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                            .foregroundStyle(sel ? fill.ink : Theme.text1)
+                            .frame(maxWidth: .infinity, minHeight: 40)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(Pressable())
+                    .glassed(Capsule(), tint: sel ? fill : nil, or: sel ? AnyShapeStyle(fill) : AnyShapeStyle(Theme.surface))
+                    .accessibilityAddTraits(sel ? .isSelected : [])
+                }
+            }
+        }
+        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: k)
+        .onChange(of: home.states[device.id]?.kelvin) { _, _ in picked = nil }
     }
 }
 
@@ -197,24 +218,67 @@ struct ColorControls: View {
     @Environment(HomeStore.self) private var home
     /// one lamp, or a room's lamps taking a color together
     let ids: [String]
-    @State private var color: Color = Theme.blue
+    @State private var picked: String?
+    @State private var blend = false
+    @Namespace private var mode
     var body: some View {
-        let hex = ids.first.flatMap { home.states[$0]?.hex }
-        HStack {
+        let hex = picked ?? ids.first { home.isOn($0) && home.states[$0]?.hex != nil }.flatMap { home.states[$0]?.hex }
+        // a gradient light among them takes several colors along itself
+        let canBlend = ids.contains { (home.dev($0)?.segments ?? 1) > 1 }
+        if canBlend {
+            GlassGroup {
+                HStack(spacing: 0) {
+                    ForEach([false, true], id: \.self) { b in
+                        Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { blend = b }; Haptics.play("selection") } label: {
+                            Text(b ? "Gradient" : "One color").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text1)
+                                .frame(maxWidth: .infinity, minHeight: 40)
+                                .background { if blend == b { Capsule().fill(Theme.surface).shadow(color: .black.opacity(0.08), radius: 4, y: 1).matchedGeometryEffect(id: "mode", in: mode) } }
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(Pressable()).accessibilityAddTraits(blend == b ? .isSelected : [])
+                    }
+                }
+                .padding(4)
+                .glassed(Capsule(), tint: hex.flatMap { Color(hexString: $0) }?.opacity(0.3), interactive: false, or: Theme.inset)
+            }
+            .onAppear { blend = ids.contains { home.states[$0]?.gradient != nil } }
+        }
+        if canBlend && blend {
+            GradientEditor(start: ids.compactMap { home.states[$0]?.gradient }.first ?? [hex ?? "#FF8A3D", "#F06BD2", "#4C8DFF"]) { home.setGradient(ids, $0) }
+        } else {
+            single(hex)
+        }
+    }
+
+    @ViewBuilder private func single(_ hex: String?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text("Color").sectionTitle()
             Spacer()
-            ColorPicker("", selection: $color, supportsOpacity: false).labelsHidden()
-                .onChange(of: color) { _, c in home.setColor(ids, hex: c.hexString) }
-        }
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 6), spacing: 12) {
-            ForEach(["#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#00c7be", "#30b0c7", "#007aff", "#5856d6", "#af52de", "#ff2d55", "#ff6b9a", "#ffd6a5"], id: \.self) { h in
-                Button { home.setColor(ids, hex: h); Haptics.play("selection") } label: {
-                    Circle().fill(Color(hexString: h)!).frame(height: 44)
-                        .overlay(Circle().strokeBorder(.white, lineWidth: hex == h ? 3 : 0).padding(3))
-                        .scaleEffect(hex == h ? 1.1 : 1).animation(.spring(response: 0.3, dampingFraction: 0.6), value: hex)
-                }.buttonStyle(.plain)
+            if let hex {
+                Circle().fill(Color(hexString: hex) ?? .white).frame(width: 12, height: 12)
+                Text(LampColors.name(hex)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text1)
+                Text(hex.uppercased()).font(.subheadline).foregroundStyle(Theme.text3).monospaced()
             }
         }
+        ColorWheel(hex: hex) { h in picked = h; home.setColor(ids, hex: h) }
+            .frame(maxWidth: .infinity).padding(.vertical, 6)
+        ScrollView(.horizontal) {
+            HStack(spacing: 10) {
+                ForEach(LampColors.all, id: \.hex) { c in
+                    let sel = LampColors.same(hex, c.hex)
+                    Button { picked = c.hex; home.setColor(ids, hex: c.hex); Haptics.play("selection") } label: {
+                        Circle().fill(Color(hexString: c.hex) ?? .white).frame(width: 36, height: 36)
+                            .padding(4)
+                            .overlay(Circle().strokeBorder(Color(hexString: c.hex) ?? .white, lineWidth: sel ? 2.5 : 0))
+                            .scaleEffect(sel ? 1.06 : 1).animation(.spring(response: 0.3, dampingFraction: 0.6), value: sel)
+                    }
+                    .buttonStyle(.plain).accessibilityLabel(c.name).accessibilityAddTraits(sel ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 2).padding(.vertical, 2)
+        }
+        .scrollIndicators(.hidden)
+        .onChange(of: ids.first.flatMap { home.states[$0]?.hex }) { _, _ in picked = nil }
     }
 }
 

@@ -10,6 +10,8 @@ struct Device: Identifiable, Hashable {
     let area: String?
     let ct: Bool              // a Hue lamp that can be set to a white
     let color: Bool           // a Hue lamp that can be set to a color
+    let segments: Int         // how many colors a gradient light takes along itself (1 for any other lamp)
+    let effects: [String]     // the moving looks the lamp has built in, by the bridge's names
 
     init?(_ j: JSON) {
         guard let id = j["device_id"].string else { return nil }
@@ -29,6 +31,11 @@ struct Device: Identifiable, Hashable {
         #else
         color = Device.truthy(j["color"])
         #endif
+        var seg = max(1, j["segments"].int ?? 1), fx = j["effects"].strings
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["CASETA_FAKE_LOOKS"] != nil { seg = 5; fx = ["candle", "fire", "prism", "sparkle", "opal", "glisten"] }
+        #endif
+        segments = seg; effects = fx
     }
 
     static func truthy(_ v: JSON) -> Bool {
@@ -67,6 +74,8 @@ struct LightState: Equatable {
     var fanSpeed: String?
     var kelvin: Int?
     var hex: String?
+    var gradient: [String]?   // the colors along a gradient light, when it shows more than one
+    var effect: String?       // the built in effect it is playing
 
     init(_ j: JSON) {
         level = j["level"].int ?? 0
@@ -75,6 +84,9 @@ struct LightState: Equatable {
         kelvin = c["kelvin"].int
         hex = c["mode"].string == "xy" ? c["hex"].string : nil
         if c["mode"].string == "xy" { kelvin = nil }
+        let g = c["gradient"].strings
+        gradient = g.count >= 2 ? g : nil
+        effect = c["effect"].string
     }
     init(level: Int) { self.level = level }
 

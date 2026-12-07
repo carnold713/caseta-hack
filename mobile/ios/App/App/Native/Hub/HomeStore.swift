@@ -275,7 +275,7 @@ final class HomeStore {
     private func heard(_ id: String, _ heardState: LightState) {
         truth[id] = heardState
         var st = heardState
-        if let c = expectColor[id], c.until > Date() { st.kelvin = c.kelvin; st.hex = c.hex }
+        if let c = expectColor[id], c.until > Date() { st.kelvin = c.kelvin; st.hex = c.hex; st.gradient = states[id]?.gradient; st.effect = states[id]?.effect }
         if let e = expect[id], e.until > Date() {
             if !e.slider && reached(id, e.level, st) { expect[id]?.until = min(e.until, Date().addingTimeInterval(0.5)); planSettle() }
             states[id] = LightState(level: states[id]?.level ?? e.level).with(st)
@@ -455,6 +455,9 @@ final class HomeStore {
     /// Several lamps take a white or a color together. They are all shown in it at once, in one soft step, and held
     /// there while the bridge catches up, so its reports (one lamp at a time, some of them mid fade) do not show.
     func setColor(_ ids: [String], kelvin: Int? = nil, hex: String? = nil) {
+        // a white or a color chosen by hand takes the lamp off following the day: it is one or the other
+        let following = ids.filter { isFollowing($0) }
+        if !following.isEmpty { setFollow(following, false) }
         // choosing a white or a color for a lamp that is off turns it on, so the choice is seen
         for id in ids where !isOn(id) { turn(["type": "level", "target": .s("d:\(id)"), "level": "on"]) }
         showColors(Dictionary(uniqueKeysWithValues: ids.map { ($0, (kelvin, hex)) }), hold: 4)
@@ -473,6 +476,35 @@ final class HomeStore {
         }
     }
 
+    /// Colors laid along the gradient lights among these lamps; a lamp that shows one color takes the first
+    func setGradient(_ ids: [String], _ hexes: [String]) {
+        guard hexes.count >= 2 else { return }
+        let following = ids.filter { isFollowing($0) }
+        if !following.isEmpty { setFollow(following, false) }
+        for id in ids where !isOn(id) { turn(["type": "level", "target": .s("d:\(id)"), "level": "on"]) }
+        showColors(Dictionary(uniqueKeysWithValues: ids.map { ($0, (nil as Int?, hexes[0] as String?)) }), hold: 4)
+        withAnimation(.easeInOut(duration: 0.35)) {
+            for id in ids where (dev(id)?.segments ?? 1) > 1 { states[id]?.gradient = hexes; states[id]?.effect = nil }
+        }
+        for id in ids {
+            let key = "color:\(id)"
+            latest[key] = ["type": "color", "target": .s("d:\(id)"), "gradient": .list(hexes), "fade": 0]
+            guard !inflight.contains(key) else { continue }
+            inflight.insert(key)
+            Task {
+                while let next = latest.removeValue(forKey: key) { _ = await run(next) }
+                inflight.remove(key)
+            }
+        }
+    }
+    /// One of a lamp's built in moving looks, by the bridge's name; nil ends it
+    func setEffect(_ id: String, _ name: String?) {
+        Haptics.play("selection")
+        if !isOn(id), name != nil { turn(["type": "level", "target": .s("d:\(id)"), "level": "on"]) }
+        states[id]?.effect = name
+        Task { _ = await run(["type": "color", "target": .s("d:\(id)"), "effect": .s(name ?? "none")]) }
+    }
+
     /// Show these lamps in the colors they are about to take, all in one soft step, and hold them there
     private func showColors(_ colors: [String: (kelvin: Int?, hex: String?)], hold: Double) {
         guard !colors.isEmpty else { return }
@@ -480,7 +512,7 @@ final class HomeStore {
         withAnimation(.easeInOut(duration: 0.35)) {
             for (id, c) in colors {
                 expectColor[id] = (c.kelvin, c.hex, until)
-                if var st = states[id] { st.kelvin = c.kelvin; st.hex = c.hex; if states[id] != st { states[id] = st } }
+                if var st = states[id] { st.kelvin = c.kelvin; st.hex = c.hex; st.gradient = nil; st.effect = nil; if states[id] != st { states[id] = st } }
             }
         }
         colorSettle?.cancel()
