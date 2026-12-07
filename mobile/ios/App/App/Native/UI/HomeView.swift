@@ -28,11 +28,6 @@ struct HomeView: View {
         let on = place == "house" ? !home.litLights.isEmpty : home.roomOnCount(place) > 0
         return HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
-                    ConnDot(onBlue: true)
-                    Text(greeting).font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.8))
-                }
-                .padding(.horizontal, 16)
                 ScrollView {
                     VStack(spacing: 4) {
                         ForEach(places, id: \.id) { p in
@@ -101,20 +96,13 @@ struct HomeView: View {
         let place = places.contains { $0.id == router.place } ? router.place : "house"
         let on = place == "house" ? !home.litLights.isEmpty : home.roomOnCount(place) > 0
         return VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 10) {
-                    ConnDot(onBlue: true)
-                    Text(greeting).font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.8))
-                    Spacer()
-                    PlaceMenu(place: place)
-                    if place == "house" || !home.roomLights(place).isEmpty {
-                        HeaderPower(on: on) {
-                            if place == "house" { if on { home.allOff() } else { home.allOn() } } else { home.toggleRoom(place) }
-                        }
+            PlacePicker(places: places, place: $router.place) {
+                PlaceMenu(place: place)
+                if place == "house" || !home.roomLights(place).isEmpty {
+                    HeaderPower(on: on) {
+                        if place == "house" { if on { home.allOff() } else { home.allOn() } } else { home.toggleRoom(place) }
                     }
                 }
-                .padding(.horizontal, 24)
-                PlacePicker(places: places, place: $router.place)
             }
             .padding(.top, 10).padding(.bottom, 18)
 
@@ -140,23 +128,22 @@ struct HomeView: View {
         }
     }
 
-    private var greeting: String {
-        let h = Calendar.current.component(.hour, from: Date())
-        return h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"
-    }
 }
 
 /// Where you are, in large type on the blue. Tap the name and the other places drop down beneath it to pick from.
-struct PlacePicker: View {
+struct PlacePicker<Trailing: View>: View {
     @Environment(HomeStore.self) private var home
     let places: [(id: String, name: String)]
     @Binding var place: String
+    /// the buttons that share the name's row
+    @ViewBuilder var trailing: Trailing
     @State private var open = false
 
     var body: some View {
         let current = places.first { $0.id == place } ?? places.first
         let others = places.filter { $0.id != current?.id }
         VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
             Button {
                 Haptics.play("selection")
                 withAnimation(.snappy(duration: 0.3)) { open.toggle() }
@@ -166,13 +153,15 @@ struct PlacePicker: View {
                     Image(systemName: "chevron.down").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
                         .frame(width: 30, height: 30).background(.white.opacity(0.18), in: Circle())
                         .rotationEffect(.degrees(open ? 180 : 0))
-                    Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(Pressable())
             .accessibilityLabel("\(current?.name ?? ""), choose a room")
             .accessibilityValue(open ? "Open" : "Closed")
+            Spacer(minLength: 8)
+            trailing
+            }
 
             if open {
                 ScrollView {
