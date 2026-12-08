@@ -40,6 +40,12 @@ extension Device {
 }
 
 extension HomeStore {
+    /// The effect a light is playing now, if it is on and playing one
+    func playing(_ id: String) -> String? {
+        guard isOn(id), let e = states[id]?.effect, !e.isEmpty, e != "none", e != "no_effect" else { return nil }
+        return e
+    }
+
     /// The look a lamp has now. A lamp that is off keeps the look it will come back on with.
     func look(_ id: String) -> Look {
         guard let d = dev(id), d.hasLooks else { return .plain }
@@ -49,7 +55,7 @@ extension HomeStore {
         if d.ct && isFollowing(id) { return .day }
         if let h = st?.hex, d.color { return .color(h) }
         if let k = st?.kelvin, d.ct { return .white(k) }
-        return d.ct ? .white(2700) : .plain
+        return .white(2700)
     }
 
     /// The white the day is giving now, when the home knows where it is
@@ -166,6 +172,15 @@ enum Looks {
         if let same = own.first(where: { flat($0) == flat(e) }) { return same }
         guard let f = family(e) else { return nil }
         return own.first { family($0) == f }
+    }
+    /// One color to stand for an effect, since a light playing one reports no color of its own
+    static func effectHex(_ e: String) -> String {
+        let byFamily = ["#FF6B4A", "#FFC46B", "#FF7A2E", "#2EA6C9", "#6B5BD6", "#BFD8FF", "#C85BE0"]
+        if let f = family(e) { return byFamily[f] }
+        // anything else keeps one color of its own, the same every time
+        let n = e.unicodeScalars.reduce(UInt32(7)) { ($0 &* 31) &+ $1.value }
+        let c = Color(hue: Double(n % 360) / 360, saturation: 0.62, brightness: 0.95).rgb
+        return String(format: "#%02X%02X%02X", Int(c.r * 255), Int(c.g * 255), Int(c.b * 255))
     }
     static func effectSymbol(_ e: String) -> String {
         let k = e.lowercased()

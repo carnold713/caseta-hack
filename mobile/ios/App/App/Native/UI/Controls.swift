@@ -389,6 +389,7 @@ struct DeviceTile: View {
         let fill = d.isLamp ? home.tint(d.id) : Theme.blue
         let level = d.domain == "switch" ? (on ? 100 : 0) : home.level(d.id)
         let fav = home.isPinned("d:\(d.id)")
+        let playing = d.isLamp ? home.playing(d.id) : nil
         Slab(value: on || d.domain == "cover" ? level : 0, tint: fill, height: compact ? 84 : 108, radius: 26,
              draggable: d.domain != "switch", steps: d.domain == "fan" ? 4 : 0, live: d.domain == "light",
              onChange: { n in
@@ -403,9 +404,10 @@ struct DeviceTile: View {
              }) { shown, ink, meta in
             VStack(alignment: .leading, spacing: compact ? 6 : 10) {
                 HStack(alignment: .top) {
-                    ArtImage(name: d.art(kind: home.lightKind(d.id)))
-                        .foregroundStyle(ink)
-                        .frame(width: 24, height: 24)
+                    Group {
+                        if let e = playing { Image(systemName: Looks.effectSymbol(e)).font(.system(size: 16, weight: .bold)).foregroundStyle(ink) }
+                        else { ArtImage(name: d.art(kind: home.lightKind(d.id))).foregroundStyle(ink).frame(width: 24, height: 24) }
+                    }
                         .frame(width: 36, height: 36)
                         .background(ink.opacity(0.1), in: Circle())
                     Spacer()
@@ -416,7 +418,8 @@ struct DeviceTile: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(d.name).font(.subheadline.weight(.bold)).lineLimit(1).foregroundStyle(ink)
                     HStack(spacing: 5) {
-                        Text(DeviceTile.value(d, shown: shown, on: shown > 0 || (d.domain == "switch" && on), home: home))
+                        Text(DeviceTile.value(d, shown: shown, on: shown > 0 || (d.domain == "switch" && on), home: home) + (playing.map { shown > 0 ? " · \(Looks.effectName($0))" : "" } ?? ""))
+                            .lineLimit(1)
                             .font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(meta)
                             .contentTransition(.numericText())
                         if home.timerOn(device: d.id) != nil { Image(systemName: "timer").font(.caption2.weight(.semibold)).foregroundStyle(meta) }

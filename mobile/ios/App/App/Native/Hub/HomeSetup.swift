@@ -139,6 +139,8 @@ extension HomeStore {
     // ================================================================ the color a light is giving off
     func tintHex(_ id: String) -> String {
         let st = states[id]
+        // a light playing an effect gives no color of its own: the effect stands in
+        if st?.hex == nil, let e = playing(id) { return Looks.effectHex(e) }
         return LightTint.hex(mode: st?.hex != nil ? "xy" : nil, hex: st?.hex, kelvin: st?.kelvin)
     }
     /// A lamp's own color, its white, or a warm white for a plain dimmer; a fan or a shade keeps the app's blue

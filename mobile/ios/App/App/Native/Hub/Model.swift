@@ -87,6 +87,9 @@ struct LightState: Equatable {
         let g = c["gradient"].strings
         gradient = g.count >= 2 ? g : nil
         effect = c["effect"].string
+        #if DEBUG
+        if let e = ProcessInfo.processInfo.environment["CASETA_FAKE_EFFECT"] { effect = e; hex = nil; kelvin = nil }
+        #endif
     }
     init(level: Int) { self.level = level }
 
