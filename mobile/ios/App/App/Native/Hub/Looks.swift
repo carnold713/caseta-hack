@@ -118,9 +118,11 @@ extension HomeStore {
             if !many.isEmpty { setGradient(many, g) }
             if !one.isEmpty, let first = g.first { setColor(one, hex: first) }
         case .effect(let e):
-            for d in ds where d.effects.contains(e) {
+            // each brand names its own effects: a light without this one plays its nearest of kin
+            for d in ds {
+                guard let own = Looks.kin(e, in: d.effects) else { continue }
                 if isFollowing(d.id) { setFollow([d.id], false) }
-                setEffect(d.id, e)
+                setEffect(d.id, own)
             }
         }
     }
@@ -142,6 +144,28 @@ enum Looks {
         if let n = hue[e.lowercased()] { return n }
         let t = e.trimmingCharacters(in: .whitespaces)
         return t.contains("_") ? Words.capital(t.replacingOccurrences(of: "_", with: " ")) : t
+    }
+    /// Effects that are the same idea under different names, brand to brand
+    private static let families: [[String]] = [
+        ["sunset", "dusk", "twilight"],
+        ["sunrise", "sunbeam", "dawn", "morning", "daylight"],
+        ["candle", "fire", "flame", "ember", "lava", "hearth"],
+        ["underwater", "ocean", "sea", "wave", "water", "rain", "river", "lagoon"],
+        ["cosmos", "star", "galaxy", "night", "aurora", "northern", "nebula", "moon"],
+        ["sparkle", "glisten", "twinkle", "snow", "firefl", "shimmer", "glitter"],
+        ["prism", "rainbow", "opal", "color", "kaleido", "enchant", "party", "spectrum", "fiesta"],
+    ]
+    private static func family(_ e: String) -> Int? {
+        let k = e.lowercased()
+        return families.firstIndex { $0.contains { k.contains($0) } }
+    }
+    /// The effect among a light's own that answers to this name: the same one, or one of the same kind
+    static func kin(_ e: String, in own: [String]) -> String? {
+        if own.contains(e) { return e }
+        let flat: (String) -> String = { $0.lowercased().filter { $0.isLetter || $0.isNumber } }
+        if let same = own.first(where: { flat($0) == flat(e) }) { return same }
+        guard let f = family(e) else { return nil }
+        return own.first { family($0) == f }
     }
     static func effectSymbol(_ e: String) -> String {
         let k = e.lowercased()

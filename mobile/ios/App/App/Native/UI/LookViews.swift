@@ -124,6 +124,7 @@ struct LookSheet: View {
                    effects: ds.flatMap(\.effects).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } },
                    header: roomId.map { r in "\(Words.count(ds.count, "light")) in \(home.roomName(r))" },
                    leftOut: { mode in roomId == nil ? nil : leftOut(ds, mode) },
+                   effectNote: { e in roomId == nil ? nil : effectNote(ds, e) },
                    apply: { home.apply($0, to: ids) })
         .safeAreaInset(edge: .bottom) {
             // one lamp's look, given to the rest of its room
@@ -135,6 +136,17 @@ struct LookSheet: View {
                 }
             }
         }
+    }
+
+    /// Who an effect does not reach, and who plays something like it under another name
+    private func effectNote(_ ds: [Device], _ e: String) -> String? {
+        let able = ds.filter { !$0.effects.isEmpty }
+        let out = able.filter { Looks.kin(e, in: $0.effects) == nil }.map(\.name)
+        let other = able.compactMap { d in Looks.kin(e, in: d.effects).flatMap { $0 == e ? nil : "\(d.name) plays \(Looks.effectName($0))." } }
+        var bits = other
+        if out.count == 1 { bits.append("\(out[0]) has nothing like this, so it stays as it is.") }
+        if out.count > 1 { bits.append("\(Words.list(out)) have nothing like this, so they stay as they are.") }
+        return bits.isEmpty ? nil : bits.joined(separator: " ")
     }
 
     private func leftOut(_ ds: [Device], _ mode: Look.Mode) -> String? {
@@ -160,6 +172,7 @@ struct LookEditor: View {
     var effects: [String] = []
     var header: String? = nil
     var leftOut: (Look.Mode) -> String? = { _ in nil }
+    var effectNote: (String) -> String? = { _ in nil }
     let apply: (Look) -> Void
 
     @State private var mode: Look.Mode?
@@ -186,6 +199,7 @@ struct LookEditor: View {
                 case .effect: effectGrid
                 }
                 if let note = leftOut(shown) { Text(note).font(.footnote).foregroundStyle(Theme.text3) }
+                if shown == .effect, case .effect(let e) = look, let note = effectNote(e) { Text(note).font(.footnote).foregroundStyle(Theme.text3) }
             }
             .padding(.horizontal, 20).padding(.top, 26).padding(.bottom, 12)
         }

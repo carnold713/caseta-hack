@@ -135,12 +135,15 @@ struct SectionTabs<Content: View>: View {
 struct SectionStack: View {
     @Environment(Router.self) private var router
     let section: AppSection
+    /// with no tab bar below it, the bar takes a strip of its own under the page instead of floating over it
+    var docked = false
     var body: some View {
-        NavigationStack(path: router.path(section)) {
+        let stack = NavigationStack(path: router.path(section)) {
             SectionRoot(section: section)
                 .navigationDestination(for: Dest.self) { DestView(dest: $0) }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { NowBar() }
+        if docked { VStack(spacing: 0) { stack; DockedNowBar() } }
+        else { stack.safeAreaInset(edge: .bottom, spacing: 0) { NowBar() } }
     }
 }
 
@@ -187,6 +190,14 @@ struct DestView: View {
         case .connector: ConnectorView()
         case .backup: BackupView()
         }
+    }
+}
+
+/// The bar of what is on, docked under a page on the page's own color, so nothing on the page sits beneath it
+struct DockedNowBar: View {
+    @Environment(\.stage) private var stage
+    var body: some View {
+        NowBar().frame(maxWidth: .infinity).background(stage.sheet.ignoresSafeArea(edges: .bottom))
     }
 }
 
@@ -436,7 +447,6 @@ struct BookLayout: View {
             let gap = fold.map(\.width) ?? 0
             HStack(spacing: 0) {
                 page(path.count >= 2 ? path[path.count - 2] : nil, depth: max(0, path.count - 1), back: false)
-                    .safeAreaInset(edge: .bottom, spacing: 0) { NowBar() }
                     .frame(width: left)
                 stage.color.frame(width: gap).ignoresSafeArea()
                 Group {
@@ -468,6 +478,8 @@ struct BookLayout: View {
                     SectionRoot(section: section)
                 }
             }
+            // the left page carries the bar of what is on, in a strip of its own under the page
+            .safeAreaInset(edge: .bottom, spacing: 0) { if !back { DockedNowBar() } }
             .navigationDestination(for: Dest.self) { _ in EmptyView() }
         }
         .id(dest)
@@ -491,7 +503,7 @@ struct LaptopLayout: View {
             VStack(spacing: 0) {
                 StageDisplay(section: section).frame(height: top)
                 stage.color.frame(height: gap)
-                SectionStack(section: section).frame(maxHeight: .infinity)
+                SectionStack(section: section, docked: true).frame(maxHeight: .infinity)
             }
         }
     }
