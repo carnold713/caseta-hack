@@ -84,11 +84,11 @@ final class HomeStore {
         req.setValue("application/json", forHTTPHeaderField: "content-type")
         req.httpBody = (["password": .string(password)] as JSON).data
         let (data, resp): (Data, URLResponse)
-        do { (data, resp) = try await URLSession.shared.data(for: req) } catch { throw Failure("Couldn't reach that hub.") }
+        do { (data, resp) = try await URLSession.shared.data(for: req) } catch { throw Failure("Nothing answered at that address. Check it and try again.") }
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         let body = JSON.parse(data) ?? .null
         guard status == 200, let token = body["token"].string else {
-            throw Failure(status == 401 ? "That password isn't right." : body["error"].string ?? "The hub said no (\(status)).")
+            throw Failure(status == 401 ? "That password didn't work." : body["error"].string ?? "The hub said no (\(status)).")
         }
         HubStore.setCredentials(url: base, token: token)
         self.url = base
@@ -618,7 +618,9 @@ final class HomeStore {
             if d.isLamp { x.lightsByRoom[rid, default: []].append(d) }
             if have.insert(rid).inserted { out.append(Room(id: rid, name: rid == "none" ? "Elsewhere" : name(rid))) }
         }
-        x.rooms = out.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        // the app's own rooms keep the order they were put in; the rest follow by name
+        let own = appRooms.count
+        x.rooms = Array(out.prefix(own)) + out.dropFirst(own).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         x.scenes = config["presets"].array.compactMap(Scene.init)
         indexCache = x
         return x
@@ -654,16 +656,18 @@ final class HomeStore {
     var litLights: [Device] { lamps.filter { level($0.id) > 0 } }
     func mean(_ ids: [String]) -> Int { ids.isEmpty ? 0 : Int((Double(ids.map(level).reduce(0, +)) / Double(ids.count)).rounded()) }
     var houseLevel: Int { mean(litLights.map(\.id)) }
-    var houseSummary: String { litLights.isEmpty ? "All off" : "\(litLights.count) on · \(houseLevel)%" }
+    var houseSummary: String { homeSummary }
 
     func roomOnCount(_ rid: String) -> Int { roomLights(rid).filter { isOn($0.id) }.count }
     func roomLevel(_ rid: String) -> Int { mean(roomLights(rid).filter { isOn($0.id) }.map(\.id)) }
     func roomSummary(_ rid: String) -> String {
         let ls = roomLights(rid), on = ls.filter { isOn($0.id) }
-        if ls.isEmpty { return roomDevices(rid).isEmpty ? "Nothing here yet" : "\(roomDevices(rid).count) devices" }
+        if ls.isEmpty { let n = roomDevices(rid).count; return n == 0 ? "Empty" : n == 1 ? "1 device" : "\(n) devices" }
         if on.isEmpty { return "Off" }
-        if on.count == ls.count { return "On · \(mean(on.map(\.id)))%" }
-        return "\(on.count) of \(ls.count) on · \(mean(on.map(\.id)))%"
+        let p = mean(on.map(\.id))
+        if ls.count == 1 { return "On · \(p)%" }
+        if on.count == ls.count { return "All on · \(p)%" }
+        return "\(on.count) of \(ls.count) on · \(p)%"
     }
 
     func lightKind(_ id: String) -> String? {
@@ -894,16 +898,16 @@ final class HomeStore {
             return names.count > 3 ? "\(names.prefix(2).joined(separator: ", ")) and \(names.count - 2) more" : names.joined(separator: ", ")
         }
         guard let s = t.string else { return "nothing" }
-        if s == "h:all" { return "everything" }
+        if s == "h:all" { return "the house" }
         if s == "h:shades" { return "the shades" }
         if s == "h:fans" { return "the fans" }
         let k = s.prefix(1), id = String(s.dropFirst(2))
         switch k {
-        case "d": return dev(id)?.name ?? "a light that is gone"
-        case "a": return id == "none" ? "Elsewhere" : roomName(id)
-        case "g": return config["groups"].array.first { $0["id"].string == id }?["name"].string ?? "a set of lights that is gone"
-        case "p": return scenes.first { $0.id == id }?.name ?? "a scene that is gone"
-        case "s": return lutronScenes.first { $0.id == id }?.name ?? "a scene that is gone"
+        case "d": return dev(id)?.name ?? "a light that's gone"
+        case "a": return id == "none" ? "lights with no room" : Words.the(roomName(id))
+        case "g": return config["groups"].array.first { $0["id"].string == id }?["name"].string ?? "a light set that's gone"
+        case "p": return scenes.first { $0.id == id }?.name ?? "a scene that's gone"
+        case "s": return lutronScenes.first { $0.id == id }?.name ?? "a scene that's gone"
         default: return s
         }
     }
@@ -918,20 +922,26 @@ final class HomeStore {
         bindings.first { b in b.deviceId == remote && b.button == button && b.gesture == gesture }
             ?? (gesture == "hold" ? bindings.first { b in b.deviceId == remote && b.button == button && b.gesture == "hold_start" } : nil)
     }
-    func setBinding(remote: String, button: Int, gesture: String, actions: [JSON]?) {
+    /// `actions` nil puts the button back to what the Lutron app set; an empty list makes it do nothing.
+    /// `night`, when given, is what it does in the night hours instead.
+    func setBinding(remote: String, button: Int, gesture: String, actions: [JSON]?, night: [JSON]? = nil) {
         editConfig { c in
             var list = c["bindings"].array.filter { b in
                 !(b["device_id"].string == remote && b["button_number"].int == button &&
                   (b["gesture"].string == gesture || (gesture == "hold" && ["hold_start", "hold_end"].contains(b["gesture"].string ?? ""))))
             }
-            if let actions, !actions.isEmpty {
+            if let actions, actions.isEmpty {
+                list.append(["id": .s(Self.uid()), "device_id": .s(remote), "button_number": .n(button), "gesture": .s(gesture), "actions": .array([]), "enabled": true])
+            } else if let actions {
                 let t = actions[0]["type"].string
                 if gesture == "hold", t == "raise" || t == "lower" {
                     // dimming while the key is held: start on the press, stop on the release
                     list.append(["id": .s(Self.uid()), "device_id": .s(remote), "button_number": .n(button), "gesture": "hold_start", "actions": .array(actions), "enabled": true])
                     list.append(["id": .s(Self.uid()), "device_id": .s(remote), "button_number": .n(button), "gesture": "hold_end", "actions": [["type": "stop", "target": actions[0]["target"]]], "enabled": true])
                 } else {
-                    list.append(["id": .s(Self.uid()), "device_id": .s(remote), "button_number": .n(button), "gesture": .s(gesture), "actions": .array(actions), "enabled": true])
+                    var b: JSON = ["id": .s(Self.uid()), "device_id": .s(remote), "button_number": .n(button), "gesture": .s(gesture), "actions": .array(actions), "enabled": true]
+                    if let night { b["night"] = ["actions": .array(night)] }
+                    list.append(b)
                 }
             }
             c["bindings"] = .array(list)

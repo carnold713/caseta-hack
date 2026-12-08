@@ -1,5 +1,6 @@
 import SwiftUI
 
+/// Settings, opened from Home's gear. One line per subject, each saying where it stands; the detail is a page deeper.
 struct SettingsView: View {
     @Environment(HomeStore.self) private var home
     @Environment(Router.self) private var router
@@ -7,14 +8,90 @@ struct SettingsView: View {
     @State private var confirmSignOut = false
 
     var body: some View {
-      VStack(spacing: 0) {
-        BlueHeader(title: "Settings")
+        let s = home.settings
         Form {
+            Section("Home") {
+                LabeledContent("Name") {
+                    TextField("Home", text: $homeName).multilineTextAlignment(.trailing).submitLabel(.done)
+                        .onSubmit { home.setSetting("home_name", .s(homeName.trimmingCharacters(in: .whitespaces))) }
+                }
+                NavRow("Rooms", Words.count(home.filingRooms.count, "room"), .roomsManage)
+                NavRow("Lights & devices", Words.count(home.controllable.count + home.remotes.count, "device"), .devices)
+                NavRow("Light sets", home.lightSets.isEmpty ? "None" : "\(home.lightSets.count)", .lightSets)
+                NavRow("Location", s["location"]["name"].string.flatMap { $0.isEmpty ? nil : $0 } ?? (s["location"].isNull ? "Not set" : "Saved"), .whereHome)
+            }
+            Section("Day & night") {
+                NavRow("Follow the day", follows, .followDay)
+                NavRow("Evening wind-down", s["adaptive"]["enabled"].bool == true ? "On" : "Off", .windDown)
+                NavRow("Night hours", "\(HomeStore.clock(s["night_start"].string ?? "22:30")) to \(HomeStore.clock(s["night_end"].string ?? "06:30"))", .evening)
+                NavRow("Nightstand", nil, .nightstandSetup)
+            }
             Section {
-                LabeledContent("Name") { TextField("Home", text: $homeName).multilineTextAlignment(.trailing).onSubmit { home.setSetting("home_name", .s(homeName)) } }
-                LabeledContent("Connection") { HStack(spacing: 8) { ConnDot(); if home.conn == .ok { Text("Connected").foregroundStyle(Theme.text3) } } }
-            } header: { Text("Home") }
+                NavRow("Lights come on at", "\(s["group_on_level"].int ?? 100)%", .defaults)
+            } header: { Text("Defaults") }
+            Section("Connections") {
+                LabeledContent("Status") { HStack(spacing: 8) { ConnDot(); Text(home.connText).foregroundStyle(Theme.text3) } }
+                NavRow("Lutron bridge", lutronLine, .lutron)
+                NavRow("Philips Hue", home.agentInfo["hue"]["paired"].bool == true ? "Connected" : "Not set up", .hue)
+                NavRow("Nanoleaf", nanoleafLine, .nanoleaf)
+                NavRow("Add a Lutron device", nil, .addDevice)
+                NavRow("Home connector", home.agentInfo.isNull ? "Offline" : "Online", .connector)
+            }
+            Section {
+                NavRow("Remote press timing", nil, .timing)
+                NavRow("Back up and restore", nil, .backup)
+                NavRow("Activity", nil, .activity)
+                Button("Sign out", role: .destructive) { confirmSignOut = true }
+            } header: { Text("App") } footer: {
+                Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
+            }
+        }
+        .setupPage("Settings")
+        .onAppear { homeName = home.homeName }
+        .confirmationDialog("Sign out of your hub?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+            Button("Sign out", role: .destructive) { home.signOut() }
+        } message: { Text("Your home keeps running. This phone forgets how to reach it.") }
+    }
 
+    private var follows: String {
+        let n = home.followIds.filter { home.dev($0) != nil }.count
+        return n == 0 ? "Off" : Words.count(n, "light")
+    }
+    private var lutronLine: String {
+        Words.count(home.devicesById.values.filter { !$0.isHue && !$0.isNanoleaf && $0.domain != "bridge" }.count, "device")
+    }
+    private var nanoleafLine: String {
+        let n = home.agentInfo["nanoleaf"]["devices"].array.count
+        return n == 0 ? "Not set up" : "\(n) connected"
+    }
+}
+
+/// A settings line that opens a page: what it is, and where it stands now
+struct NavRow: View {
+    @Environment(Router.self) private var router
+    let title: String
+    let value: String?
+    let dest: Dest
+    init(_ title: String, _ value: String?, _ dest: Dest) { self.title = title; self.value = value; self.dest = dest }
+    var body: some View {
+        Button { router.open(dest) } label: {
+            HStack(spacing: 8) {
+                Text(title).foregroundStyle(Theme.text1)
+                Spacer(minLength: 8)
+                if let value { Text(value).foregroundStyle(Theme.text3).lineLimit(1) }
+                Chevron()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// What "on" means when nothing says otherwise
+struct DefaultsView: View {
+    @Environment(HomeStore.self) private var home
+    var body: some View {
+        Form {
             Section {
                 Picker("Lights come on at", selection: Binding(get: { home.settings["group_on_level"].int ?? 100 }, set: { home.setSetting("group_on_level", .n($0)) })) {
                     ForEach([25, 50, 75, 100], id: \.self) { Text("\($0)%").tag($0) }
@@ -25,61 +102,38 @@ struct SettingsView: View {
                 Picker("All on brings back", selection: Binding(get: { home.settings["power_on"].string ?? "restore" }, set: { home.setSetting("power_on", .s($0)) })) {
                     Text("What was on").tag("restore"); Text("Every light").tag("all")
                 }
-            } header: { Text("Lights") }
+            } footer: { Text("These apply to remotes, routines and the app.") }
+        }
+        .setupPage("Defaults")
+    }
+}
 
+/// The Nightstand: which light it turns on, and whether it opens by itself after Goodnight
+struct NightstandSetupView: View {
+    @Environment(HomeStore.self) private var home
+    @Environment(Router.self) private var router
+    @AppStorage("nightstand.afterGoodnight") private var afterGoodnight = true
+    var body: some View {
+        let chosen = home.settings["night_light"].string ?? ""
+        Form {
             Section {
-                NavigationLink(value: Dest.roomsManage) { Label("Rooms", systemImage: "square.grid.2x2") }
-                NavigationLink(value: Dest.devices) { Label("Devices", systemImage: "lightbulb.2") }
-                NavigationLink(value: Dest.lightSets) { Label("Light sets", systemImage: "square.stack.3d.up") }
-                NavigationLink(value: Dest.remotes) { Label("Remotes", systemImage: "av.remote") }
-                NavigationLink(value: Dest.evening) { Label("Evening", systemImage: "moon.stars") }
-            } header: { Text("Your home") }
-
-            Section {
-                NavigationLink(value: Dest.lutron) { LabeledContent { Text(lutronLine) } label: { Label("Lutron bridge", systemImage: "wave.3.right") } }
-                NavigationLink(value: Dest.hue) { LabeledContent { Text(home.agentInfo["hue"]["paired"].bool == true ? "Connected" : "Not set up") } label: { Label("Philips Hue", systemImage: "lightbulb.led") } }
-                NavigationLink(value: Dest.nanoleaf) { LabeledContent { Text(nanoleafLine) } label: { Label("Nanoleaf", systemImage: "hexagon") } }
-                NavigationLink(value: Dest.addDevice) { Label("Add a Lutron device", systemImage: "plus.circle") }
-            } header: { Text("Bridges") }
-
-            Section {
-                NavigationLink(value: Dest.whereHome) { LabeledContent { Text(home.settings["location"]["name"].string.flatMap { $0.isEmpty ? nil : $0 } ?? (home.settings["location"].isNull ? "Not set" : "Saved")) } label: { Label("Where the home is", systemImage: "location") } }
-                NavigationLink(value: Dest.timing) { Label("Press timing", systemImage: "hand.tap") }
-                NavigationLink(value: Dest.connector) { Label("Home connector", systemImage: "desktopcomputer") }
-                NavigationLink(value: Dest.backup) { Label("Back up and restore", systemImage: "externaldrive") }
-                NavigationLink(value: Dest.activity) { Label("Activity", systemImage: "list.bullet.rectangle") }
-            } header: { Text("More") }
-
-            Section {
-                Button("Sign out", role: .destructive) { confirmSignOut = true }
+                Picker("Night light", selection: Binding(get: { home.dev(chosen) == nil ? "" : chosen }, set: { home.setSetting("night_light", $0.isEmpty ? .null : .s($0)) })) {
+                    Text("Chosen for you").tag("")
+                    ForEach(home.lamps) { Text($0.name).tag($0.id) }
+                }
             } footer: {
-                Text("Caseta \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
+                Text(home.dev(chosen) == nil ? "With none chosen, it uses the bedroom, then the house." : "Holding the Nightstand turns this light on at 10%, warm, for 15 min.")
+            }
+            Section {
+                Toggle("Open after Goodnight", isOn: $afterGoodnight)
+                Button("Open the Nightstand") { router.nightstand = true }
             }
         }
-        .besideBar()
-        .sheetBody()
-      }
-        .background(Theme.blue.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
-        .onAppear { homeName = home.homeName }
-        .confirmationDialog("Sign out of your hub?", isPresented: $confirmSignOut, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) { home.signOut() }
-        }
+        .setupPage("Nightstand")
     }
 }
 
-extension SettingsView {
-    var lutronLine: String {
-        let n = home.devicesById.values.filter { !$0.isHue && !$0.isNanoleaf && $0.domain != "bridge" }.count
-        return "\(n) device\(n == 1 ? "" : "s")"
-    }
-    var nanoleafLine: String {
-        let n = home.agentInfo["nanoleaf"]["devices"].array.count
-        return n == 0 ? "Not set up" : "\(n) connected"
-    }
-}
-
-/// Every light, fan, shade and remote: rename, hide, or open
+/// Every light, fan, shade and remote, by room: open one, or hide what the app shouldn't show
 struct DevicesView: View {
     @Environment(HomeStore.self) private var home
     @Environment(Router.self) private var router
@@ -88,19 +142,21 @@ struct DevicesView: View {
             ForEach(home.rooms) { r in
                 let ds = home.roomDevices(r.id) + home.remotes.filter { home.roomId(of: $0) == r.id }
                 if !ds.isEmpty {
-                    SwiftUI.Section(r.name) {
+                    SwiftUI.Section(r.id == "none" ? "No room" : r.name) {
                         ForEach(ds) { d in
                             Button { router.open(d.domain == "pico" ? .remote(d.id) : .light(d.id)) } label: {
                                 HStack { Image(systemName: d.symbol).foregroundStyle(Theme.text2).frame(width: 28); Text(d.name).foregroundStyle(Theme.text1); Spacer(); Chevron() }
+                                    .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
                             .listRowBackground(Theme.surface)
                             .swipeActions {
                                 Button("Hide") { home.setHidden(d.id, true) }.tint(.gray)
-                                Button("About") { router.open(.deviceInfo(d.id)) }.tint(Theme.blue)
+                                Button("Settings") { router.open(.deviceInfo(d.id)) }.tint(Theme.blue)
                             }
                             .contextMenu {
-                                Button("About and room", systemImage: "info.circle") { router.open(.deviceInfo(d.id)) }
-                                Button("Hide from the app", systemImage: "eye.slash") { home.setHidden(d.id, true) }
+                                Button("Device settings", systemImage: "slider.horizontal.3") { router.open(.deviceInfo(d.id)) }
+                                Button("Hide", systemImage: "eye.slash") { home.setHidden(d.id, true) }
                             }
                         }
                     }
@@ -120,10 +176,7 @@ struct DevicesView: View {
                 }
             }
         }
-        .besideBar()
-        .pushedSheet("Devices")
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { router.open(.addDevice) } label: { Image(systemName: "plus") }.tint(.white).accessibilityLabel("Add a Lutron device") } }
+        .setupPage("Lights & devices")
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { router.open(.addDevice) } label: { BarIcon("plus") }.accessibilityLabel("Add a Lutron device") } }
     }
 }
-
-/// A setup page of the web app, signed in, for what has no page of its own here yet

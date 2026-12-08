@@ -63,6 +63,20 @@ extension HomeStore {
         return id
     }
 
+    /// Put the rooms in a new order: the order Home shows them in
+    func orderRooms(_ ids: [String]) {
+        editConfig { c in
+            seedRooms(&c)
+            var s = c["settings"]
+            let all = s["rooms"].array
+            let rank = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })
+            s["rooms"] = .array(all.enumerated().sorted { a, b in
+                (rank[a.element["id"].string ?? ""] ?? 1000 + a.offset) < (rank[b.element["id"].string ?? ""] ?? 1000 + b.offset)
+            }.map(\.element))
+            c["settings"] = s
+        }
+    }
+
     func renameRoom(_ id: String, _ name: String) {
         let n = String(name.trimmingCharacters(in: .whitespaces).prefix(40))
         guard !n.isEmpty else { return }

@@ -14,10 +14,8 @@ enum Whites {
         let kk = max(kMin, min(kMax, Double(k))), a = 1e6 / kMin, b = 1e6 / kMax
         return (a - 1e6 / kk) / (a - b)
     }
-    static func name(_ k: Int) -> String {
-        for (top, n) in [(2300, "Candle"), (3000, "Warm"), (3700, "Soft white"), (4500, "Neutral"), (5500, "Cool")] where k <= top { return n }
-        return "Daylight"
-    }
+    /// A white within 60 K of a stop takes its name; anything else is just a white
+    static func name(_ k: Int) -> String? { named.first { abs($0.kelvin - k) <= 60 }?.name }
     /// The white the day is giving right now, from the home's sunrise and sunset ("06:30"), or nil without them
     static func now(sunrise: String?, sunset: String?, at date: Date = Date()) -> Int? {
         func mins(_ s: String?) -> Double? {
@@ -43,25 +41,37 @@ enum Whites {
     }
 }
 
-/// A sky with the lamp's white as a sun on its path. Drag it from dusk to noon; the day's own white rides the same path.
+/// A sky with the lamp's white as a sun on its path. Drag it from dusk to noon. The day's own white rides the same
+/// path as a ring: bring the sun to it and it docks there, and the lamp follows the day from then on. Pull it away
+/// and the lamp holds the white you leave it at. One control, one piece of state.
 struct SkyWhite: View {
     /// the white showing, if any
     var kelvin: Int?
     var lit: Bool
-    /// the white outside right now
+    /// the lamp is following the day
+    var following: Bool
+    /// the white outside right now; nil when the home does not know where it is
     var outside: Int?
     var onPick: (Int) -> Void
+    /// the sun was let go on the day's ring, or pulled off it
+    var onFollow: (Bool) -> Void
+    /// while the finger is down: whether the sun sits on the ring, so whatever is above can show it
+    var onDockPreview: (Bool?) -> Void = { _ in }
+
     @State private var held = false
     @State private var dragK: Int?
+    @State private var docked: Bool?
     @State private var lastTick = 0
 
-    private static let height: CGFloat = 190, inset: CGFloat = 28
+    static let height: CGFloat = 190
+    private static let inset: CGFloat = 28
     private func point(_ t: Double, _ w: CGFloat) -> CGPoint {
         CGPoint(x: Self.inset + CGFloat(t) * (w - Self.inset * 2), y: 158 - 118 * CGFloat(sin(t * .pi / 2)))
     }
 
     var body: some View {
-        let k = dragK ?? kelvin ?? 2700
+        let isDocked = (docked ?? following) && outside != nil
+        let k = isDocked ? (outside ?? 2700) : (dragK ?? kelvin ?? 2700)
         let t = Whites.pos(of: k)
         let noon = max(0, min(1, (t - 0.3) / 0.7))
         GeometryReader { g in
@@ -71,7 +81,6 @@ struct SkyWhite: View {
                 // dusk under everything, and noon coming up over it as the sun climbs
                 LinearGradient(colors: [Color(hex: 0x241B4D), Color(hex: 0x7A3F6B), Color(hex: 0xF08A4B), Color(hex: 0xFFC27A)], startPoint: .top, endPoint: .bottom)
                 LinearGradient(colors: [Color(hex: 0x2F7BF2), Color(hex: 0x7DB8FF), Color(hex: 0xD6ECFF)], startPoint: .top, endPoint: .bottom).opacity(noon)
-                // the ground, and the line where the sun comes up
                 Rectangle().fill(Color.black.opacity(0.22 - 0.1 * noon)).frame(height: Self.height - 158).offset(y: 158)
                 Path { p in
                     p.move(to: point(0, w))
@@ -83,22 +92,21 @@ struct SkyWhite: View {
                 }
                 if let outside {
                     let o = point(Whites.pos(of: outside), w)
-                    Button { pick(outside); Haptics.play("selection") } label: {
-                        VStack(spacing: 3) {
-                            Text("Now outside").font(.caption2.weight(.semibold)).foregroundStyle(.white)
-                                .padding(.horizontal, 8).padding(.vertical, 4).background(Color.black.opacity(0.28), in: Capsule())
-                            Circle().strokeBorder(Color.white, lineWidth: 2).frame(width: 14, height: 14)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .position(x: min(max(o.x, 52), w - 52), y: o.y - 14)
-                    .accessibilityLabel("Now outside, \(outside) kelvin")
+                    // the day's ring: where the sun docks
+                    Circle().strokeBorder(Color.white, style: StrokeStyle(lineWidth: isDocked ? 3 : 2, dash: isDocked ? [] : [3, 4]))
+                        .frame(width: isDocked ? 58 : 46, height: isDocked ? 58 : 46)
+                        .position(o).allowsHitTesting(false)
+                    Text(isDocked ? "Following the day" : "Now outside").font(.caption2.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 8).padding(.vertical, 4).background(Color.black.opacity(0.3), in: Capsule())
+                        .fixedSize()
+                        .position(x: min(max(o.x, 64), w - 64), y: max(16, o.y - 44))
+                        .allowsHitTesting(false)
                 }
                 // the sun: the white itself, with its light around it
                 let c = Color(kelvin: k)
                 Circle().fill(RadialGradient(colors: [c.opacity(lit ? 0.75 : 0.25), c.opacity(0)], center: .center, startRadius: 6, endRadius: 58))
                     .frame(width: 116, height: 116).position(sun).allowsHitTesting(false)
-                Circle().fill(lit ? c : c.mixed(with: .gray, 0.4))
+                Circle().fill(lit ? c : c.opacity(0.35))
                     .overlay(Circle().strokeBorder(Color.white, lineWidth: 3))
                     .frame(width: held ? 46 : 38, height: held ? 46 : 38)
                     .shadow(color: .black.opacity(0.25), radius: 5, y: 2)
@@ -110,20 +118,44 @@ struct SkyWhite: View {
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { v in
                     if !held { held = true; Haptics.play("light") }
-                    let kk = Whites.kelvin(at: Double((v.location.x - Self.inset) / max(1, w - Self.inset * 2)))
-                    if kk != dragK { dragK = kk; onPick(kk); if abs(kk - lastTick) >= 250 { lastTick = kk; Haptics.play("selection") } }
+                    var kk = Whites.kelvin(at: Double((v.location.x - Self.inset) / max(1, w - Self.inset * 2)))
+                    // near the day's ring the sun is drawn onto it
+                    if let outside {
+                        let o = point(Whites.pos(of: outside), w), s = point(Whites.pos(of: kk), w)
+                        let near = abs(s.x - o.x) < 22
+                        if near != (docked ?? following) {
+                            docked = near
+                            Haptics.play(near ? "success" : "light")
+                            onDockPreview(near)
+                        } else if docked == nil { docked = near }
+                        if near { dragK = outside; return }
+                    }
+                    // and a named white holds it for a moment
+                    if let stop = Whites.named.first(where: { abs($0.kelvin - kk) <= 80 }) { kk = stop.kelvin }
+                    if kk != dragK {
+                        dragK = kk; onPick(kk)
+                        if abs(kk - lastTick) >= 250 { lastTick = kk; Haptics.play("selection") }
+                    }
                 }
-                .onEnded { _ in held = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if !held { dragK = nil } } })
+                .onEnded { _ in
+                    held = false
+                    let was = docked
+                    onDockPreview(nil)
+                    if let was, was != following { onFollow(was) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { if !held { dragK = nil; docked = nil } }
+                })
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: held)
+            .animation(.spring(response: 0.34, dampingFraction: 0.62), value: isDocked)
             .animation(held ? nil : .spring(response: 0.45, dampingFraction: 0.8), value: k)
         }
         .frame(height: Self.height)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("White").accessibilityValue("\(k) kelvin, \(Whites.name(k))")
-        .accessibilityAdjustableAction { d in pick(max(1900, min(6500, k + (d == .increment ? 300 : -300)))) }
+        .accessibilityElement()
+        .accessibilityLabel("White")
+        .accessibilityValue(isDocked ? "Following the day" : "\(Whites.name(k).map { "\($0), " } ?? "")\(k) kelvin")
+        .accessibilityHint("Swipe up or down to change it.")
+        .accessibilityAdjustableAction { d in onPick(max(1900, min(6500, k + (d == .increment ? 300 : -300)))) }
+        .accessibilityAction(named: following ? "Stop following the day" : "Follow the day") { onFollow(!following) }
     }
-
-    private func pick(_ k: Int) { dragK = k; onPick(k); DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { if !held { dragK = nil } } }
 }
 
 // ================================================================ colors, on a wheel
@@ -203,13 +235,14 @@ struct ColorWheel: View {
     }
 }
 
-// ================================================================ gradients and effects
-/// Several colors along a gradient light. Tap a stop on the bar and the wheel changes that stop.
-struct GradientEditor: View {
-    @State var stops: [String]
-    @State private var at = 0
+// ================================================================ gradients
+/// Several colors along a gradient light, drawn as the lamp itself. Tap a stop to choose it, and the wheel changes
+/// it; tap the bar between stops to add one there; drag a stop down off the bar to take it away.
+struct GradientBar: View {
+    @Binding var stops: [String]
+    @Binding var at: Int
     var onChange: ([String]) -> Void
-    init(start: [String], onChange: @escaping ([String]) -> Void) { _stops = State(initialValue: Array(start.prefix(5))); self.onChange = onChange }
+    @State private var pull: (index: Int, y: CGFloat)?
 
     static let ready: [(name: String, hexes: [String])] = [
         ("Sunset", ["#FF5A4E", "#FF8A3D", "#F06BD2", "#6E6BFF"]), ("Ocean", ["#3CC6D6", "#4C8DFF", "#6E6BFF"]),
@@ -217,113 +250,67 @@ struct GradientEditor: View {
         ("Candy", ["#FF7AA0", "#F06BD2", "#A66BFF", "#4C8DFF"]), ("Forest", ["#F5E15B", "#9EE06A", "#4FD39A"]),
     ]
 
+    private func x(_ i: Int, _ n: Int, _ w: CGFloat) -> CGFloat { n <= 1 ? w / 2 : 28 + (w - 56) * CGFloat(i) / CGFloat(n - 1) }
+
     var body: some View {
         let colors = stops.map { Color(hexString: $0) ?? .white }
-        HStack(spacing: 10) {
-            ZStack {
-                Capsule().fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
+        GeometryReader { g in
+            let w = g.size.width
+            ZStack(alignment: .topLeading) {
+                Capsule().fill(LinearGradient(colors: colors.count > 1 ? colors : colors + colors, startPoint: .leading, endPoint: .trailing))
                     .shadow(color: (colors.first ?? .black).opacity(0.3), radius: 10, y: 4)
-                HStack(spacing: 0) {
-                    ForEach(Array(stops.enumerated()), id: \.offset) { i, h in
-                        Button { at = i; Haptics.play("selection") } label: {
-                            Circle().fill(Color(hexString: h) ?? .white)
-                                .overlay(Circle().strokeBorder(Color.white, lineWidth: at == i ? 3.5 : 2))
-                                .frame(width: at == i ? 34 : 24, height: at == i ? 34 : 24)
-                                .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
-                                .frame(maxWidth: .infinity, minHeight: 52).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain).accessibilityLabel("Color \(i + 1) of \(stops.count)").accessibilityAddTraits(at == i ? .isSelected : [])
-                    }
+                    .frame(height: 56)
+                    .contentShape(Capsule())
+                    .onTapGesture { p in add(at: p.x, width: w) }
+                ForEach(Array(stops.enumerated()), id: \.offset) { i, h in
+                    let sel = at == i
+                    let dy = pull?.index == i ? max(0, pull?.y ?? 0) : 0
+                    let leaving = dy > 40 && stops.count > 2
+                    Circle().fill(Color(hexString: h) ?? .white)
+                        .overlay(Circle().strokeBorder(Color.white, lineWidth: sel ? 3.5 : 2))
+                        .frame(width: sel ? 36 : 26, height: sel ? 36 : 26)
+                        .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
+                        .scaleEffect(leaving ? 0.6 : 1).opacity(leaving ? 0.5 : 1)
+                        .frame(width: 48, height: 56).contentShape(Rectangle())
+                        .position(x: x(i, stops.count, w), y: 28 + dy)
+                        .gesture(DragGesture(minimumDistance: 0)
+                            .onChanged { v in
+                                if pull == nil { at = i; Haptics.play("selection") }
+                                let was = (pull?.y ?? 0) > 40
+                                pull = (i, v.translation.height)
+                                if (v.translation.height > 40) != was && stops.count > 2 { Haptics.play("medium") }
+                            }
+                            .onEnded { v in
+                                let gone = v.translation.height > 40 && stops.count > 2
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) {
+                                    pull = nil
+                                    if gone { stops.remove(at: i); at = min(at, stops.count - 1) }
+                                }
+                                if gone { onChange(stops) }
+                            })
+                        .accessibilityElement()
+                        .accessibilityLabel("Color \(i + 1) of \(stops.count), \(LampColors.name(h))")
+                        .accessibilityAddTraits(sel ? [.isButton, .isSelected] : .isButton)
+                        .accessibilityAction { at = i }
+                        .accessibilityAction(named: "Remove") { if stops.count > 2 { stops.remove(at: i); at = min(at, stops.count - 1); onChange(stops) } }
                 }
-                .padding(.horizontal, 6)
             }
-            .frame(height: 52)
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: at)
-            step("minus", stops.count > 2) { stops.remove(at: at); at = min(at, stops.count - 1); onChange(stops) }
-            step("plus", stops.count < 5) { stops.insert(stops[at], at: at + 1); at += 1; onChange(stops) }
+            .animation(.spring(response: 0.3, dampingFraction: 0.75), value: stops.count)
         }
-        ColorWheel(hex: stops.indices.contains(at) ? stops[at] : nil, onPick: { h in
-            guard stops.indices.contains(at) else { return }
-            stops[at] = h; onChange(stops)
-        }, size: 210)
-        .frame(maxWidth: .infinity)
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                ForEach(Self.ready, id: \.name) { r in
-                    Button { withAnimation(.snappy) { stops = r.hexes; at = 0 }; onChange(r.hexes); Haptics.play("selection") } label: {
-                        HStack(spacing: 8) {
-                            Capsule().fill(LinearGradient(colors: r.hexes.map { Color(hexString: $0) ?? .white }, startPoint: .leading, endPoint: .trailing)).frame(width: 34, height: 18)
-                            Text(r.name).font(.footnote.weight(.semibold)).foregroundStyle(Theme.text1)
-                        }
-                        .padding(.horizontal, 12).frame(minHeight: 40).contentShape(Capsule())
-                    }
-                    .buttonStyle(Pressable())
-                    .glassed(Capsule(), or: Theme.surface)
-                }
-            }
-            .padding(.vertical, 2)
-        }
-        .scrollIndicators(.hidden)
+        .frame(height: 96)
     }
 
-    private func step(_ symbol: String, _ can: Bool, _ act: @escaping () -> Void) -> some View {
-        Button { withAnimation(.snappy) { act() }; Haptics.play("light") } label: {
-            Image(systemName: symbol).font(.subheadline.weight(.bold)).foregroundStyle(can ? Theme.text1 : Theme.text4)
-                .frame(width: 40, height: 40).contentShape(Circle())
-        }
-        .buttonStyle(Pressable()).glassed(Circle(), or: Theme.inset).disabled(!can)
-        .accessibilityLabel(symbol == "plus" ? "Add a color" : "Remove this color")
-    }
-}
-
-/// The moving looks a lamp has built in: a candle, a fire, a slow drift of colors
-struct EffectControls: View {
-    @Environment(HomeStore.self) private var home
-    @Environment(\.stage) private var stage
-    let device: Device
-
-    static func name(_ e: String) -> String { e.replacingOccurrences(of: "_", with: " ").capitalized }
-    static func symbol(_ e: String) -> String {
-        let k = e.lowercased()
-        for (word, s) in [("candle", "flame.fill"), ("fireplace", "fireplace.fill"), ("fire", "flame.fill"), ("prism", "rainbow"), ("sparkle", "sparkles"), ("glisten", "sparkle"),
-                          ("opal", "circle.hexagongrid.fill"), ("underwater", "water.waves"), ("cosmos", "moon.stars.fill"), ("sunbeam", "sun.max.fill"), ("sunrise", "sunrise.fill"),
-                          ("enchant", "wand.and.stars"), ("northern", "wind"), ("snow", "snowflake"), ("rain", "cloud.rain.fill")] where k.contains(word) { return s }
-        return "wand.and.rays"
-    }
-
-    var body: some View {
-        let playing = home.isOn(device.id) ? home.states[device.id]?.effect : nil
-        HStack(alignment: .firstTextBaseline) {
-            Text("Effects").sectionTitle()
-            Spacer()
-            if let playing { Text(Self.name(playing)).font(.subheadline.weight(.semibold)).foregroundStyle(stage.accent) }
-        }
-        ScrollView {
-            GlassGroup {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
-                    tile("None", "circle.slash", playing == nil) { home.setEffect(device.id, nil) }
-                    ForEach(device.effects, id: \.self) { e in
-                        tile(Self.name(e), Self.symbol(e), playing == e) { home.setEffect(device.id, e) }
-                    }
-                }
-            }
-            .padding(2)
-        }
-        .scrollIndicators(.hidden)
-        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: playing)
-    }
-
-    private func tile(_ name: String, _ symbol: String, _ sel: Bool, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) {
-            VStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 20, weight: .semibold)).symbolEffect(.bounce, value: sel)
-                Text(name).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-            }
-            .foregroundStyle(sel ? Color.white : Theme.text1)
-            .frame(maxWidth: .infinity, minHeight: 76).contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        }
-        .buttonStyle(Pressable())
-        .glassed(RoundedRectangle(cornerRadius: 22, style: .continuous), tint: sel ? stage.accent : nil, or: sel ? AnyShapeStyle(stage.accent) : AnyShapeStyle(Theme.surface))
-        .accessibilityAddTraits(sel ? .isSelected : [])
+    /// A new stop where the bar was tapped, in the color that was under the finger
+    private func add(at px: CGFloat, width w: CGFloat) {
+        guard stops.count < 5, stops.count >= 2 else { return }
+        let n = stops.count
+        let f = max(0, min(1, (px - 28) / max(1, w - 56))) * CGFloat(n - 1)
+        let i = min(n - 2, Int(f)), u = Double(f - CGFloat(i))
+        guard let a = LightTint.rgb(stops[i]), let b = LightTint.rgb(stops[i + 1]) else { return }
+        let mix = Color(.sRGB, red: a.r + (b.r - a.r) * u, green: a.g + (b.g - a.g) * u, blue: a.b + (b.b - a.b) * u).hexString
+        Haptics.play("light")
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { stops.insert(mix, at: i + 1); at = i + 1 }
+        onChange(stops)
     }
 }

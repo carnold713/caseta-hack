@@ -1,97 +1,75 @@
 import SwiftUI
 
-/// Every scene, by room: tap to set it, hold for more.
+/// Every scene, by where it applies. A scene shows what it will do before you tap it: one bar per light, as tall as
+/// it is bright, in the white or color it takes. Tap to set it; the ⋯ on a tile opens it for editing.
 struct ScenesView: View {
     @Environment(\.stage) private var stage
     @Environment(HomeStore.self) private var home
     @Environment(Router.self) private var router
-    @State private var naming = false
-    @State private var newName = ""
-    @State private var renameScene: Scene?
+    @State private var capturing = false
+    @State private var deleting: Scene?
     private let cols = [GridItem(.adaptive(minimum: 160), spacing: 12)]
 
     var body: some View {
-        GeometryReader { g in page(wide: g.size.width >= 700) }
-    }
-
-    /// One block per room that has scenes
-    private var sections: [AnyView] {
         let byRoom = Dictionary(grouping: home.scenes) { $0.area ?? "" }
-        var out: [AnyView] = []
-        if let house = byRoom[""], !house.isEmpty { out.append(AnyView(group("Whole house", house))) }
-        for rid in home.rooms.map(\.id) where byRoom[rid] != nil { out.append(AnyView(group(home.roomName(rid), byRoom[rid] ?? [], room: rid))) }
-        if !home.lutronScenes.isEmpty {
-            out.append(AnyView(VStack(alignment: .leading, spacing: 12) {
-                Text("In the Lutron app").sectionTitle()
-                LazyVGrid(columns: cols, spacing: 12) {
-                    ForEach(home.lutronScenes) { s in
-                        SceneTile(name: s.name, sub: "Lutron", lutron: true, showing: false) { home.runLutronScene(s) }
-                            .contextMenu { Button(home.isPinned("s:\(s.id)") ? "Unpin" : "Pin to Home", systemImage: "pin") { home.togglePin("s:\(s.id)") } }
-                    }
-                }
-            }))
-        }
-        return out
-    }
-
-    private func page(wide: Bool) -> some View {
         VStack(spacing: 0) {
-          BlueHeader(title: "Scenes") {
-              CircleIconButton(symbol: "plus", label: "New scene from now") { newName = ""; naming = true }
-          }
-          ScrollView {
-            let blocks = sections
-            Group {
-                if home.scenes.isEmpty && home.lutronScenes.isEmpty {
-                    ContentUnavailableView("No scenes yet", systemImage: "wand.and.stars", description: Text("Set the lights how you like them, then tap + to keep it as a scene."))
-                } else if wide {
-                    // two columns of rooms, so an opened screen is filled rather than left blank
-                    HStack(alignment: .top, spacing: 28) {
-                        ForEach(0..<2, id: \.self) { c in
-                            VStack(alignment: .leading, spacing: 26) {
-                                ForEach(Array(blocks.enumerated()).filter { $0.offset % 2 == c }, id: \.offset) { $0.element }
+            StageHeader(title: "Scenes", sub: nil) {
+                StageButton(symbol: "plus", label: "New scene") { capturing = true }
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 26) {
+                    if home.scenes.isEmpty && home.lutronScenes.isEmpty {
+                        VStack(spacing: 12) {
+                            Image(systemName: "swatchpalette").font(.system(size: 36)).foregroundStyle(Theme.text4)
+                            Text("No scenes yet").font(.headline).foregroundStyle(Theme.text1)
+                            Text("Set the lights how you like them, then tap +.").font(.subheadline).foregroundStyle(Theme.text3).multilineTextAlignment(.center)
+                            PillButton(title: "New scene", symbol: "plus", prominent: true) { capturing = true }.frame(maxWidth: 220)
+                        }
+                        .frame(maxWidth: .infinity).padding(.top, 60)
+                    }
+                    if let house = byRoom[""], !house.isEmpty { group("Whole house", house) }
+                    ForEach(home.rooms.filter { byRoom[$0.id] != nil }) { r in group(r.name, home.roomScenes(r.id)) }
+                    if !home.lutronScenes.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("From the Lutron app").sectionTitle().accessibilityAddTraits(.isHeader)
+                            LazyVGrid(columns: cols, spacing: 12) {
+                                ForEach(home.lutronScenes) { s in
+                                    let pinned = home.isPinned("s:\(s.id)")
+                                    SceneTile(name: s.name, sub: "Lutron", levels: [:], showing: false) { home.runLutronScene(s) }
+                                        .contextMenu { Button(pinned ? "Remove from Home" : "Add to Home", systemImage: pinned ? "minus.circle" : "house") { home.togglePin("s:\(s.id)") } }
+                                }
                             }
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            Text("Edit these in the Lutron app.").font(.footnote).foregroundStyle(Theme.text3).padding(.leading, 4)
                         }
                     }
-                } else {
-                    VStack(alignment: .leading, spacing: 26) {
-                        ForEach(Array(blocks.enumerated()), id: \.offset) { $0.element }
-                    }
                 }
+                .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 32)
+                .frame(maxWidth: 760).frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 40)
-          }
-          .scrollIndicators(.hidden)
-          .sheetBody()
+            .scrollIndicators(.hidden)
+            .sheetBody()
         }
         .background(stage.color.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .alert("New scene", isPresented: $naming) {
-            TextField("Name", text: $newName)
-            Button("Save") { if !newName.trimmingCharacters(in: .whitespaces).isEmpty { home.saveSceneFromNow(name: newName, room: nil); Haptics.play("success") } }
-            Button("Cancel", role: .cancel) {}
-        } message: { Text("Saves how every light in the house is right now.") }
-        .alert("Rename scene", isPresented: Binding(get: { renameScene != nil }, set: { if !$0 { renameScene = nil } })) {
-            TextField("Name", text: $newName)
-            Button("Save") { if let s = renameScene { home.renameScene(s.id, newName) }; renameScene = nil }
-            Button("Cancel", role: .cancel) { renameScene = nil }
+        .sheet(isPresented: $capturing) { CaptureSheet(roomId: nil).environment(\.stage, stage) }
+        .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { if let s = deleting { home.deleteScene(s.id) } }
         }
     }
 
-    private func group(_ title: String, _ scenes: [Scene], room: String? = nil) -> some View {
+    private func group(_ title: String, _ scenes: [Scene]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(title).sectionTitle()
+            Text(title).sectionTitle().accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: cols, spacing: 12) {
                 ForEach(scenes) { p in
-                    SceneTile(name: home.sceneShortName(p), sub: p.levels.count == 1 ? "1 light" : "\(p.levels.count) lights", lutron: false, showing: room.map { home.sceneShowing($0) == p.id } ?? false,
-                              more: { router.open(.scene(p.id)) }) { home.runScene(p) }
+                    let pinned = home.isPinned("p:\(p.id)")
+                    SceneTile(name: home.sceneShortName(p), sub: p.levels.isEmpty ? "No lights" : Words.count(p.levels.count, "light"), levels: p.levels,
+                              showing: home.levelsMatch(p.levels), more: { router.open(.scene(p.id)) }) { home.runScene(p) }
                         .contextMenu {
-                            Button("Set it", systemImage: "play") { home.runScene(p) }
                             Button("Edit", systemImage: "slider.horizontal.3") { router.open(.scene(p.id)) }
-                            Button(home.isPinned("p:\(p.id)") ? "Unpin from Home" : "Pin to Home", systemImage: "pin") { home.togglePin("p:\(p.id)") }
-                            Button("Rename", systemImage: "pencil") { newName = p.name; renameScene = p }
-                            Button("Delete", systemImage: "trash", role: .destructive) { home.deleteScene(p.id) }
+                            Button(pinned ? "Remove from Home" : "Add to Home", systemImage: pinned ? "minus.circle" : "house") { home.togglePin("p:\(p.id)") }
+                            Button("Duplicate", systemImage: "plus.square.on.square") { home.duplicateScene(p) }
+                            Button("Delete", systemImage: "trash", role: .destructive) { deleting = p }
                         }
                 }
             }
@@ -99,93 +77,249 @@ struct ScenesView: View {
     }
 }
 
+extension HomeStore {
+    func duplicateScene(_ p: Scene) {
+        guard var raw = config["presets"].array.first(where: { $0["id"].string == p.id }) else { return }
+        let taken = Set(scenes.map { $0.name.lowercased() })
+        var i = 2
+        while taken.contains("\(p.name) \(i)".lowercased()) { i += 1 }
+        raw["id"] = .s(Self.uid()); raw["name"] = .s("\(p.name) \(i)"); raw["edited"] = true
+        editConfig { c in c["presets"] = .array(c["presets"].array + [raw]) }
+        Haptics.play("success")
+    }
+}
+
+/// A scene as a tile: its colors on a dark plate, its name beneath
 struct SceneTile: View {
+    @Environment(\.stage) private var stage
     let name: String
     let sub: String
-    let lutron: Bool
+    let levels: [String: JSON]
     let showing: Bool
-    /// opens the scene's own page, where it is edited; nil for a scene the app cannot change
+    /// opens the scene for editing; nil for a scene the app cannot change
     var more: (() -> Void)? = nil
     let action: () -> Void
+    @State private var poured = false
+
     var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: lutron ? "sparkles" : "wand.and.stars").font(.title3)
-                    .foregroundStyle(showing ? Theme.tileOnInk : (lutron ? Theme.lutron : Theme.copper))
-                Spacer(minLength: 0)
-                Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(showing ? Theme.tileOnInk : Theme.text1).lineLimit(2).multilineTextAlignment(.leading)
-                Text(showing ? "Showing now" : sub).font(.caption).foregroundStyle(showing ? Theme.tileOnMeta : Theme.text3)
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        Button {
+            action()
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { poured = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { poured = false } }
+        } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                ZStack(alignment: .bottomLeading) {
+                    Theme.nightWell
+                    if levels.isEmpty {
+                        Image(systemName: "sparkles").font(.title2).foregroundStyle(.white.opacity(0.7)).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        ScenePalette(levels: levels, height: 40, max: 10, poured: poured || showing).padding(.horizontal, 14).padding(.bottom, 12)
+                    }
+                }
+                .frame(height: 68)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(.subheadline.weight(.bold)).foregroundStyle(Theme.text1).lineLimit(1)
+                    Text(showing ? "Showing now" : sub).font(.caption.weight(showing ? .semibold : .regular)).foregroundStyle(showing ? stage.accent : Theme.text3)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(14).frame(maxWidth: .infinity, minHeight: 112, alignment: .leading)
+            .background(Theme.surface)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(stage.accent, lineWidth: showing ? 2 : 0))
+            .background { shape.fill(Theme.surface).shadow(color: Color(hex: 0x1B2A4A).opacity(0.08), radius: 12, y: 5) }
+            .contentShape(shape)
         }
-        .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 20, style: .continuous), lit: showing))
+        .buttonStyle(Pressable())
         .overlay(alignment: .topTrailing) {
             if let more {
                 Button(action: more) {
-                    Image(systemName: "ellipsis").font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(showing ? Theme.tileOnInk : Theme.text2)
-                        .frame(width: 32, height: 32)
-                        .background(showing ? Color.white.opacity(0.2) : Theme.inset, in: Circle())
-                        .padding(6).contentShape(Rectangle())
+                    Image(systemName: "ellipsis").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                        .frame(width: 30, height: 30).background(Color.white.opacity(0.16), in: Circle())
+                        .padding(8).contentShape(Rectangle())
                 }
                 .buttonStyle(Pressable())
-                .padding(4)
                 .accessibilityLabel("Edit \(name)")
             }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(showing ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// Keeping the lights as they are now as a new scene: a name, how much it holds, and whether it goes on Home
+struct CaptureSheet: View {
+    @Environment(HomeStore.self) private var home
+    @Environment(\.stage) private var stage
+    @Environment(\.dismiss) private var dismiss
+    let roomId: String?
+    @State private var name = ""
+    @State private var onHome = false
+    @State private var skipOff = false
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        let ids = (roomId.map { home.roomDevices($0) } ?? home.lamps).filter { $0.domain != "cover" }.map(\.id)
+        let kept = skipOff ? ids.filter { home.isOn($0) } : ids
+        let levels: [String: JSON] = Dictionary(uniqueKeysWithValues: kept.compactMap { id in home.sceneLevelNow(id).map { (id, $0) } })
+        VStack(alignment: .leading, spacing: 16) {
+            Text("New scene").font(.title2.weight(.bold)).foregroundStyle(Theme.text1)
+            ZStack(alignment: .bottomLeading) {
+                Theme.nightWell
+                ScenePalette(levels: levels, height: 44, max: 14, poured: true).padding(14)
+            }
+            .frame(height: 74).clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            TextField("Name", text: $name).font(.body.weight(.semibold)).focused($typing).submitLabel(.done)
+                .padding(.horizontal, 16).frame(height: 52).card(20)
+            Text("Saves \(Words.count(kept.count, "light")) as \(kept.count == 1 ? "it is" : "they are") now" + (roomId.map { " in \(Words.the(home.roomName($0)))" } ?? ""))
+                .font(.footnote).foregroundStyle(Theme.text3).padding(.leading, 4)
+            VStack(spacing: 0) {
+                Toggle(isOn: $skipOff) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Leave out lights that are off").font(.subheadline.weight(.medium)).foregroundStyle(Theme.text1)
+                        Text(skipOff ? "Lights that are off are left out." : "Lights that are off are saved as off.").font(.caption).foregroundStyle(Theme.text3)
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                Hairline(inset: 16)
+                Toggle(isOn: $onHome) { Text("Add to Home").font(.subheadline.weight(.medium)).foregroundStyle(Theme.text1) }
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+            }
+            .tint(stage.accent).card(22)
+            Spacer(minLength: 0)
+            PillButton(title: "Save", prominent: true) {
+                let n = name.trimmingCharacters(in: .whitespaces)
+                let id = home.saveScene(name: n.isEmpty ? home.sceneNameSuggestion(room: roomId) : n, room: roomId, levels: levels)
+                if onHome { home.togglePin("p:\(id)") }
+                Haptics.play("success"); dismiss()
+            }
+            .disabled(kept.isEmpty).opacity(kept.isEmpty ? 0.5 : 1)
+        }
+        .padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 12)
+        .onAppear { name = home.sceneNameSuggestion(room: roomId) }
+        .houseSheet([.height(470), .large], stage: stage)
+    }
+}
+
+extension HomeStore {
+    @discardableResult
+    func saveScene(name: String, room rid: String?, levels: [String: JSON]) -> String {
+        let id = Self.uid()
+        let p: JSON = ["id": .s(id), "name": .s(name), "levels": .object(levels), "area": rid.map { .s($0) } ?? .null, "edited": true]
+        editConfig { c in c["presets"] = .array(c["presets"].array + [p]) }
+        return id
+    }
+    /// The look a scene keeps for a light
+    func sceneLook(_ v: JSON, device d: Device) -> Look {
+        guard d.hasLooks else { return .plain }
+        if v["follow"].bool == true { return .day }
+        if let h = v["hex"].string { return .color(h) }
+        if let k = v["kelvin"].int { return .white(k) }
+        return .plain
+    }
+    func setSceneLook(_ id: String, device: String, look: Look) {
+        updateScene(id) { p in
+            var lv = p["levels"]
+            var o: JSON = ["level": .n(Swift.max(1, Scene.levelOf(lv[device])))]
+            switch look {
+            case .day: o["follow"] = true
+            case .white(let k): o["kelvin"] = .n(k)
+            case .color(let h): o["hex"] = .s(h)
+            case .gradient(let g): if let h = g.first { o["hex"] = .s(h) }
+            default: break
+            }
+            lv[device] = o
+            p["levels"] = lv
         }
     }
 }
 
-/// One scene: its name and how bright it sets each light. Every change saves as it is made.
+/// One scene, opened: set it, bring it up to date from the lights, and change what it keeps for each light.
+/// Changes here change the scene only; the lights move when the scene is set.
 struct SceneEditView: View {
     @Environment(HomeStore.self) private var home
+    @Environment(Router.self) private var router
+    @Environment(\.stage) private var stage
     @Environment(\.dismiss) private var dismiss
     let sceneId: String
     @State private var name = ""
     @State private var confirmDelete = false
+    @State private var looking: String?
 
     var body: some View {
         if let p = home.scenes.first(where: { $0.id == sceneId }) {
             let ids = p.levels.keys.filter { home.dev($0) != nil }.sorted { (home.dev($0)?.name ?? "") < (home.dev($1)?.name ?? "") }
-            let pool = (p.area.map { home.roomDevices($0) } ?? home.lamps).filter { p.levels[$0.id] == nil && $0.domain != "cover" }
-            Form {
-                Section {
-                    TextField("Name", text: $name).onSubmit { save(p) }
-                    Button("Set it now", systemImage: "play.fill") { home.runScene(p) }
-                }
-                Section {
-                    ForEach(ids, id: \.self) { id in
-                        SceneLightRow(sceneId: p.id, deviceId: id, value: p.levels[id] ?? .null)
+            let pool = (p.area.map { home.roomDevices($0) } ?? home.controllable).filter { p.levels[$0.id] == nil && $0.domain != "cover" }
+            let pinned = home.isPinned("p:\(p.id)")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    TextField("Name", text: $name).font(.title3.weight(.bold)).submitLabel(.done).onSubmit { save(p) }
+                        .padding(.horizontal, 18).frame(height: 56).card(22)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 10) {
+                            PillButton(title: "Set it now", symbol: "play.fill", prominent: true) { home.runScene(p) }
+                            PillButton(title: "Update from now", symbol: "arrow.triangle.2.circlepath") { home.recaptureScene(p.id); Haptics.play("success") }
+                        }
+                        Text("Set the scene, adjust the real lights, then update.").font(.footnote).foregroundStyle(Theme.text3).padding(.leading, 4)
                     }
-                    .onDelete { at in
-                        let gone = at.map { ids[$0] }
-                        home.updateScene(p.id) { s in var lv = s["levels"]; for g in gone { lv[g] = .null }; s["levels"] = lv }
-                    }
-                    if !pool.isEmpty {
-                        Menu {
-                            ForEach(pool) { d in
-                                Button(d.name) { home.updateScene(p.id) { s in var lv = s["levels"]; lv[d.id] = home.sceneLevelNow(d.id) ?? .n(0); s["levels"] = lv } }
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Lights").sectionTitle().accessibilityAddTraits(.isHeader)
+                        if ids.isEmpty { Text("This scene has no lights").font(.subheadline).foregroundStyle(Theme.text3).padding(.leading, 4) }
+                        ForEach(ids, id: \.self) { id in
+                            if let d = home.dev(id) { SceneLightSlab(scene: p, device: d, value: p.levels[id] ?? .null) { looking = id } }
+                        }
+                        if !pool.isEmpty {
+                            Menu {
+                                ForEach(pool) { d in
+                                    Button(p.area == nil ? "\(d.name) · \(home.roomName(home.roomId(of: d)))" : d.name) {
+                                        home.updateScene(p.id) { s in var lv = s["levels"]; lv[d.id] = home.sceneLevelNow(d.id) ?? .n(0); s["levels"] = lv }
+                                    }
+                                }
+                            } label: {
+                                Label("Add a light", systemImage: "plus").font(.subheadline.weight(.semibold)).foregroundStyle(stage.accent)
+                                    .frame(maxWidth: .infinity, minHeight: 52).background(stage.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                             }
-                        } label: { Label("Add a light", systemImage: "plus") }
+                        }
+                        Text("Changes here don't touch the lights until you set the scene.").font(.footnote).foregroundStyle(Theme.text3).padding(.leading, 4)
                     }
-                } header: { Text("Lights") } footer: { Text("Swipe a light left to take it out of the scene.") }
-                Section {
-                    Button("Use how the lights are now", systemImage: "camera.metering.center.weighted") { home.recaptureScene(p.id); Haptics.play("success") }
-                } footer: { Text("Set the lights the way you want them, then tap this to keep it.") }
-                Section {
-                    Button(home.isPinned("p:\(p.id)") ? "Unpin from Home" : "Pin to Home", systemImage: "pin") { home.togglePin("p:\(p.id)") }
-                    Button("Delete scene", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                }
+                .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 32)
+                .frame(maxWidth: 640).frame(maxWidth: .infinity)
+            }
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .pushedSheet(home.sceneShortName(p))
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button(pinned ? "Remove from Home" : "Add to Home", systemImage: pinned ? "minus.circle" : "house") { home.togglePin("p:\(p.id)") }
+                        Button("Duplicate", systemImage: "plus.square.on.square") { home.duplicateScene(p) }
+                        Menu("Move to", systemImage: "arrow.right.square") {
+                            Button("Whole house") { home.updateScene(p.id) { $0["area"] = .null } }
+                            ForEach(home.filingRooms) { r in Button(r.name) { home.updateScene(p.id) { $0["area"] = .s(r.id) } } }
+                        }
+                        Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                    } label: { BarIcon("ellipsis") }
+                    .accessibilityLabel("More")
                 }
             }
-            .besideBar()
-            .pushedSheet(home.sceneShortName(p))
             .onAppear { name = p.name }
             .onDisappear { save(p) }
             .confirmationDialog("Delete \(p.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) { home.deleteScene(p.id); dismiss() }
             }
+            .sheet(isPresented: Binding(get: { looking != nil }, set: { if !$0 { looking = nil } })) {
+                if let id = looking, let d = home.dev(id) {
+                    LookEditor(modes: d.lookModes.filter { $0 != .effect }, look: home.sceneLook(p.levels[id] ?? .null, device: d), lit: true,
+                               header: "\(d.name) in \(home.sceneShortName(p))",
+                               leftOut: { _ in "This changes the scene, not the light." },
+                               apply: { home.setSceneLook(p.id, device: id, look: $0) })
+                    .environment(\.stage, stage)
+                }
+            }
         } else {
-            ContentUnavailableView("This scene is gone", systemImage: "wand.and.stars").frame(maxWidth: .infinity, maxHeight: .infinity).pushedSheet("")
+            ContentUnavailableView("This scene is gone", systemImage: "swatchpalette").frame(maxWidth: .infinity, maxHeight: .infinity).pushedSheet("")
         }
     }
 
@@ -195,52 +329,44 @@ struct SceneEditView: View {
     }
 }
 
-/// A light in a scene: its name, and a slider for how bright the scene sets it
-private struct SceneLightRow: View {
+/// A light in a scene, as the same bar it is everywhere else: drag for how bright the scene sets it
+private struct SceneLightSlab: View {
     @Environment(HomeStore.self) private var home
-    let sceneId: String
-    let deviceId: String
+    let scene: Scene
+    let device: Device
     let value: JSON
-    @State private var level: Double = 0
-    @State private var dragging = false
+    var onLook: () -> Void
 
     var body: some View {
-        let d = home.dev(deviceId)
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(d?.name ?? "Light").foregroundStyle(Theme.text1)
-                Spacer()
-                Text(label).foregroundStyle(Theme.text3).monospacedDigit().contentTransition(.numericText())
+        let d = device
+        let level = d.domain == "fan" ? FanSpeed(rawValue: value.string ?? "Off")?.level ?? 0 : Scene.levelOf(value)
+        let look = home.sceneLook(value, device: d)
+        let tint: Color = Scene.hexOf(value).flatMap { Color(hexString: $0) } ?? Scene.kelvinOf(value).map { Color(kelvin: $0) } ?? (look == .day ? Color(kelvin: home.dayKelvin ?? 3500) : d.isLamp ? Color(kelvin: 2900) : Theme.blue)
+        HStack(spacing: 10) {
+            Slab(value: level, tint: tint, height: 56, radius: 20, draggable: d.domain != "switch", steps: d.domain == "fan" ? 4 : 0, live: false,
+                 onChange: { n in
+                     if d.domain == "fan" { home.updateScene(scene.id) { s in var lv = s["levels"]; lv[d.id] = .s(FanSpeed.at(n).rawValue); s["levels"] = lv } }
+                     else { home.setSceneLevel(scene.id, device: d.id, level: n) }
+                 },
+                 onTap: { if d.domain == "switch" { home.setSceneLevel(scene.id, device: d.id, level: level > 0 ? 0 : 100) } }) { shown, ink, meta in
+                HStack {
+                    Text(d.name).font(.subheadline.weight(.bold)).foregroundStyle(ink).lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text(DeviceTile.value(d, shown: shown, on: shown > 0, home: home)).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(meta)
+                        .contentTransition(.numericText())
+                }
+                .padding(.horizontal, 18)
             }
-            if d?.domain == "light" {
-                Slider(value: $level, in: 0...100, step: 1) { editing in
-                    dragging = editing
-                    if !editing { home.setSceneLevel(sceneId, device: deviceId, level: Int(level)) }
-                }
-                if d?.ct == true {
-                    Toggle(isOn: Binding(get: { value["follow"].bool == true }, set: { on in
-                        home.updateScene(sceneId) { p in
-                            var lv = p["levels"]
-                            lv[deviceId] = on ? .object(["level": .number(level), "follow": .bool(true)]) : .number(level)
-                            p["levels"] = lv
-                        }
-                        Haptics.play("selection")
-                    })) {
-                        Label("Follow the day", systemImage: "sun.max").font(.subheadline)
-                    }
-                }
-            } else if d?.domain == "switch" {
-                Toggle("On in this scene", isOn: Binding(get: { level > 0 }, set: { v in level = v ? 100 : 0; home.setSceneLevel(sceneId, device: deviceId, level: v ? 100 : 0) }))
-                    .font(.subheadline)
+            if d.hasLooks {
+                Button(action: onLook) { LookSwatch(look: look == .plain ? .white(2700) : look, size: 38).padding(5) }
+                    .buttonStyle(Pressable())
+                    .accessibilityLabel("Look").accessibilityValue(home.lookText(look, now: false))
             }
         }
-        .padding(.vertical, 4)
-        .onAppear { level = Double(Scene.levelOf(value)) }
-        .onChange(of: value) { _, v in if !dragging { level = Double(Scene.levelOf(v)) } }
-    }
-
-    private var label: String {
-        if case .string(let s) = value { return s }
-        return level > 0 ? "\(Int(level))%" : "Off"
+        .contextMenu {
+            Button("Remove from the scene", systemImage: "minus.circle", role: .destructive) {
+                home.updateScene(scene.id) { s in var lv = s["levels"]; lv[d.id] = .null; s["levels"] = lv }
+            }
+        }
     }
 }

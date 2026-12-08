@@ -22,7 +22,12 @@ enum Theme {
     static let tileOn = blue
     static let tileOnInk = Color.white
     static let tileOnMeta = Color.white.opacity(0.75)
-    static let amber = LinearGradient(colors: [blue, blue], startPoint: .leading, endPoint: .trailing)
+
+    static let amber = Color(hex: 0xF5A524)
+    static let red = Color(hex: 0xD92D20)
+    static let sunGold = Color(hex: 0xFFD27A)
+    /// the dark plate a scene's colors are shown on
+    static let nightWell = Color(hex: 0x121A33)
 
     static let cardRadius: CGFloat = 24
     static let groupRadius: CGFloat = 22

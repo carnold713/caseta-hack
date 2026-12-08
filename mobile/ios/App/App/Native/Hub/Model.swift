@@ -230,7 +230,7 @@ enum Pico {
 
 enum FanSpeed: String, CaseIterable {
     case off = "Off", low = "Low", medium = "Medium", mediumHigh = "MediumHigh", high = "High"
-    var label: String { self == .mediumHigh ? "Med-high" : rawValue }
+    var label: String { self == .mediumHigh ? "Medium-high" : rawValue }
     var level: Int { [.off: 0, .low: 25, .medium: 50, .mediumHigh: 75, .high: 100][self]! }
     static func at(_ lv: Int) -> FanSpeed { lv <= 0 ? .off : lv <= 25 ? .low : lv <= 50 ? .medium : lv <= 75 ? .mediumHigh : .high }
 }

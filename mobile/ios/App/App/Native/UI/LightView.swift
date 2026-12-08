@@ -1,48 +1,55 @@
 import SwiftUI
 
-/// A light's own page: how bright, and the tank that sets it. Its white, its color and a sleep timer are one tap
-/// down, on the pills under it. A fan shows its speeds; a shade, how open it is.
+/// A light's own page: how bright, on a dial. Under it, the one line that says what kind of light it is giving and
+/// the looks reached for most. Everything else about its look is in the sheet behind that line. A switch is one
+/// large key, a fan a lever, a shade a window.
 struct LightView: View {
     @Environment(HomeStore.self) private var home
     @Environment(Router.self) private var router
+    @Environment(\.stage) private var stage
     let deviceId: String
     @State private var renaming = false
     @State private var newName = ""
+    @State private var sheet: Extra?
+
+    enum Extra: String, Identifiable { case look, timer; var id: String { rawValue } }
 
     var body: some View {
         if let d = home.dev(deviceId) {
-            let on = home.isOn(d.id)
-            GeometryReader { g in
-                let wide = g.size.width >= 700
-                ScrollView {
-                    Group {
-                        switch d.domain {
-                        case "fan": FanControls(device: d)
-                        case "cover": ShadeControls(device: d, wide: wide)
-                        default: LampControls(device: d, wide: wide)
-                        }
+            let fav = home.isPinned("d:\(d.id)")
+            ScrollView {
+                VStack(spacing: 22) {
+                    switch d.domain {
+                    case "fan": FanLever(device: d) { sheet = .timer }
+                    case "cover": ShadeWindow(device: d)
+                    default: lamp(d)
                     }
-                    .padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 40)
-                    .frame(maxWidth: wide ? 760 : 520).frame(maxWidth: .infinity)
-                    .frame(minHeight: wide ? g.size.height : nil)
                 }
-                .scrollIndicators(.hidden)
+                .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 32)
+                .frame(maxWidth: 520).frame(maxWidth: .infinity)
             }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
             .pushedSheet(d.name)
             .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button(home.isPinned("d:\(d.id)") ? "Remove from favorites" : "Add to favorites", systemImage: "star") { home.togglePin("d:\(d.id)") }
+                        Button(fav ? "Remove from Favorites" : "Add to Favorites", systemImage: fav ? "star.slash" : "star") { home.togglePin("d:\(d.id)") }
                         Button("Rename", systemImage: "pencil") { newName = d.name; renaming = true }
-                        RoomMoveMenu(deviceId: d.id) { Label("Move to room", systemImage: "arrow.right.square") }
-                        Button("About this \(d.domain == "fan" ? "fan" : d.domain == "cover" ? "shade" : "light")", systemImage: "info.circle") { router.open(.deviceInfo(d.id)) }
-                    } label: { Image(systemName: "ellipsis") }
-                    .accessibilityLabel("More").tint(.white)
-                    if d.domain != "cover" && !d.isDimmer {
-                        Button { home.toggleLight(d.id) } label: { Image(systemName: on ? "power.circle.fill" : "power") }
-                            .accessibilityLabel(on ? "Turn off" : "Turn on").tint(.white)
+                        RoomMoveMenu(deviceId: d.id) { Label("Move to", systemImage: "arrow.right.square") }
+                        Button("Device settings", systemImage: "slider.horizontal.3") { router.open(.deviceInfo(d.id)) }
+                    } label: { BarIcon("ellipsis") }
+                    .accessibilityLabel("More")
+                }
+            }
+            .sheet(item: $sheet) { which in
+                Group {
+                    switch which {
+                    case .look: LookSheet(ids: [d.id])
+                    case .timer: TimerSheet(target: "d:\(d.id)", name: d.name)
                     }
                 }
+                .environment(\.stage, stage)
             }
             .alert("Rename", isPresented: $renaming) {
                 TextField("Name", text: $newName)
@@ -56,311 +63,183 @@ struct LightView: View {
                 .pushedSheet("")
         }
     }
-}
 
-/// The big number at the top of a control page
-struct BigValue: View {
-    let value: String
-    let caption: String
-    var body: some View {
-        VStack(spacing: 4) {
-            Text(value).font(.system(size: 56, weight: .bold)).foregroundStyle(Theme.text1)
-                .contentTransition(.numericText()).animation(.snappy, value: value)
-            Text(caption).font(.body).foregroundStyle(Theme.text3)
+    @ViewBuilder private func lamp(_ d: Device) -> some View {
+        let on = home.isOn(d.id)
+        let tint = home.tint(d.id).staged
+        if d.isDimmer {
+            // the dial steps back while the look sheet is up, so the light it describes stays in view above it
+            LevelDial(value: home.level(d.id), on: on, tint: tint, onChange: { home.setLevel(d.id, $0) }, onPower: { home.toggleLight(d.id) })
+                .frame(maxWidth: sheet == .look ? 200 : 300)
+                .animation(.spring(response: 0.34, dampingFraction: 0.74), value: sheet)
+        } else {
+            VStack(spacing: 18) {
+                Text(on ? "On" : "Off").font(.system(size: 56, weight: .bold, design: .rounded)).foregroundStyle(Theme.text1).contentTransition(.opacity)
+                Button { home.toggleLight(d.id) } label: {
+                    Image(systemName: "power").font(.system(size: 54, weight: .bold)).foregroundStyle(on ? tint.ink : tint.deepened.opacity(0.55))
+                        .frame(width: 172, height: 172)
+                }
+                .buttonStyle(KeyStyle(shape: Circle(), lit: on, litFill: AnyShapeStyle(tint), glow: tint.deepened))
+                .accessibilityLabel(on ? "Turn off" : "Turn on")
+            }
+            .padding(.vertical, 24)
         }
+        Text(home.roomName(home.roomId(of: d))).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text3).padding(.top, -10)
+        if d.hasLooks {
+            let look = home.look(d.id)
+            LookStrip(look: look, lit: on, text: on ? nil : home.comesOnText(look)) { sheet = .look }
+            QuickLooks(ids: [d.id])
+        }
+        TimerRow(target: "d:\(d.id)", ends: home.timerOn(device: d.id)) { sheet = .timer }
     }
 }
 
-struct LampControls: View {
+/// "Turn off in…", or the time left while a timer runs
+struct TimerRow: View {
+    @Environment(\.stage) private var stage
+    let target: String
+    let ends: Date?
+    var action: () -> Void
+    var body: some View {
+        let running = ends.map { $0 > Date() } ?? false
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: "timer").font(.system(size: 15, weight: .semibold)).foregroundStyle(running ? stage.accent.ink : stage.accent)
+                    .frame(width: 30, height: 30).background(running ? stage.accent : stage.accent.opacity(0.12), in: Circle())
+                if let ends, running {
+                    (Text("Off in ") + Text(timerInterval: Date()...ends, countsDown: true)).monospacedDigit()
+                } else {
+                    Text("Turn off in…")
+                }
+                Spacer(minLength: 6)
+                Chevron()
+            }
+            .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text1)
+            .padding(.leading, 12).padding(.trailing, 18).frame(minHeight: 54)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(KeyStyle(shape: Capsule()))
+    }
+}
+
+/// A fan's speeds as a lever: slide the handle up through the stops, or tap one
+struct FanLever: View {
     @Environment(HomeStore.self) private var home
     @Environment(\.stage) private var stage
     let device: Device
-    var wide = false
-    @State private var sheet: Extra?
+    var onTimer: () -> Void = {}
+    @State private var drag: Int?
+    private let speeds = FanSpeed.allCases     // off at the bottom, high at the top
 
-    enum Extra: String, Identifiable { case white, color, effects, timer; var id: String { rawValue } }
-
-    var body: some View {
-        let on = home.isOn(device.id)
-        let level = home.level(device.id)
-        // on a wide page the dial stands on the left, the whites and the pills to its right
-        let layout = wide ? AnyLayout(HStackLayout(alignment: .center, spacing: 56)) : AnyLayout(VStackLayout(spacing: 28))
-        let dial = LevelDial(value: level, on: on, tint: home.tint(device.id).staged, caption: home.roomName(home.roomId(of: device)),
-                             onChange: { home.setLevel(device.id, $0) }, onPower: { home.toggleLight(device.id) })
-            .frame(maxWidth: 320)
-        layout {
-          if wide && device.isDimmer { dial.frame(width: 320) }
-          VStack(spacing: 24) {
-            if device.isDimmer {
-                if !wide { dial.padding(.top, 4) }
-            } else {
-                BigValue(value: on ? "On" : "Off", caption: home.roomName(home.roomId(of: device)))
-                Button { home.toggleLight(device.id) } label: {
-                    Image(systemName: "power").font(.system(size: 54, weight: .bold)).foregroundStyle(on ? home.tint(device.id).ink : Theme.text3)
-                        .frame(width: 172, height: 172)
-                }
-                .buttonStyle(KeyStyle(shape: Circle(), lit: on, litFill: AnyShapeStyle(home.tint(device.id)), glow: home.tint(device.id).isPale ? Color(hex: 0x8A6A2A) : home.tint(device.id)))
-                .padding(.vertical, 40)
-            }
-            if device.ct {
-                // the lamp's white follows the sun by itself: cool at midday, warm in the evening
-                let following = home.isFollowing(device.id)
-                Button { home.setFollow([device.id], !following); Haptics.play("success") } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: following ? "sun.max.fill" : "sun.max").font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(following ? stage.accent : Theme.text3)
-                            .frame(width: 40, height: 40).background(following ? stage.soft : Theme.inset, in: Circle())
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Follow the day").font(.body.weight(.semibold)).foregroundStyle(Theme.text1)
-                            Text(following ? "Its white follows the sun" : "Cool at midday, warm in the evening").font(.footnote).foregroundStyle(Theme.text3)
-                        }
-                        Spacer(minLength: 8)
-                        TileSwitch(on: following, ink: stage.accent) { home.setFollow([device.id], !following); Haptics.play("success") }.frame(height: 28)
-                    }
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                }
-                .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 24, style: .continuous)))
-                WhitePresets(kelvin: on && !following ? home.states[device.id]?.kelvin : nil) { home.setColor(device.id, kelvin: $0) }
-            }
-            // the looks a lamp has, then its timer; four of them stand two by two
-            let many = device.ct && device.color && !device.effects.isEmpty
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: many ? 2 : [device.ct, device.color, !device.effects.isEmpty].filter { $0 }.count + 1), spacing: 10) {
-                if device.ct { PillButton(title: "Whites", symbol: "sun.max") { sheet = .white } }
-                if device.color { PillButton(title: device.segments > 1 ? "Colors" : "Color", symbol: "paintpalette") { sheet = .color } }
-                if !device.effects.isEmpty { PillButton(title: "Effects", symbol: "sparkles", prominent: home.states[device.id]?.effect != nil && on) { sheet = .effects } }
-                TimerPill(device: device) { sheet = .timer }
-            }
-          }
-          .frame(maxWidth: wide ? 360 : nil)
-        }
-        .sheet(item: $sheet) { which in
-            VStack(alignment: .leading, spacing: 18) {
-                switch which {
-                case .white: WhiteControls(device: device)
-                case .color: ColorControls(ids: [device.id])
-                case .effects: EffectControls(device: device)
-                case .timer: SleepTimerControls(device: device)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(24).padding(.top, 8)
-            .presentationDetents([.height(which == .color ? (device.segments > 1 ? 520 : 440) : which == .white ? 370 : which == .effects ? 366 : 260)])
-            .presentationDragIndicator(.visible)
-            .presentationBackground(stage.sheet)
-            .presentationCornerRadius(Theme.sheetRadius)
-        }
-    }
-}
-
-/// The timer pill: says "Timer", or counts down while one is running
-struct TimerPill: View {
-    @Environment(HomeStore.self) private var home
-    let device: Device
-    var action: () -> Void
-    var body: some View {
-        if let ends = home.timerOn(device: device.id), ends > Date() {
-            Button(action: action) {
-                HStack(spacing: 8) {
-                    Image(systemName: "moon.zzz.fill")
-                    Text(timerInterval: Date()...ends, countsDown: true).monospacedDigit()
-                }
-                .font(.subheadline.weight(.semibold)).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 54)
-            }
-            .buttonStyle(KeyStyle(shape: Capsule(), lit: true))
-        } else {
-            PillButton(title: "Timer", symbol: "moon.zzz", action: action)
-        }
-    }
-}
-
-struct WhiteControls: View {
-    @Environment(HomeStore.self) private var home
-    let device: Device
-    @State private var picked: Int?
-    var body: some View {
-        let on = home.isOn(device.id)
-        let k = picked ?? home.states[device.id]?.kelvin
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("White").sectionTitle()
-            Spacer()
-            if let k {
-                Circle().fill(Color(kelvin: k)).frame(width: 12, height: 12).overlay(Circle().strokeBorder(Theme.line, lineWidth: 1))
-                Text(Whites.name(k)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text1)
-                Text(verbatim: "\(k)K").font(.subheadline).foregroundStyle(Theme.text3).monospacedDigit()
-            }
-        }
-        SkyWhite(kelvin: k, lit: on, outside: Whites.now(sunrise: home.sun["sunrise"].string, sunset: home.sun["sunset"].string)) { kk in
-            picked = kk; home.setColor(device.id, kelvin: kk)
-        }
-        GlassGroup {
-            HStack(spacing: 6) {
-                ForEach(Whites.named, id: \.kelvin) { n in
-                    let sel = !home.isFollowing(device.id) && (k.map { abs($0 - n.kelvin) <= 60 } ?? false)
-                    let fill = Color(kelvin: n.kelvin)
-                    Button { picked = n.kelvin; home.setColor(device.id, kelvin: n.kelvin); Haptics.play("selection") } label: {
-                        Text(n.name).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                            .foregroundStyle(sel ? fill.ink : Theme.text1)
-                            .frame(maxWidth: .infinity, minHeight: 40)
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(Pressable())
-                    .glassed(Capsule(), tint: sel ? fill : nil, or: sel ? AnyShapeStyle(fill) : AnyShapeStyle(Theme.surface))
-                    .accessibilityAddTraits(sel ? .isSelected : [])
-                }
-            }
-        }
-        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: k)
-        .onChange(of: home.states[device.id]?.kelvin) { _, _ in picked = nil }
-    }
-}
-
-struct ColorControls: View {
-    @Environment(HomeStore.self) private var home
-    /// one lamp, or a room's lamps taking a color together
-    let ids: [String]
-    @State private var picked: String?
-    @State private var blend = false
-    @Namespace private var mode
-    var body: some View {
-        let hex = picked ?? ids.first { home.isOn($0) && home.states[$0]?.hex != nil }.flatMap { home.states[$0]?.hex }
-        // a gradient light among them takes several colors along itself
-        let canBlend = ids.contains { (home.dev($0)?.segments ?? 1) > 1 }
-        if canBlend {
-            GlassGroup {
-                HStack(spacing: 0) {
-                    ForEach([false, true], id: \.self) { b in
-                        Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { blend = b }; Haptics.play("selection") } label: {
-                            Text(b ? "Gradient" : "One color").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text1)
-                                .frame(maxWidth: .infinity, minHeight: 40)
-                                .background { if blend == b { Capsule().fill(Theme.surface).shadow(color: .black.opacity(0.08), radius: 4, y: 1).matchedGeometryEffect(id: "mode", in: mode) } }
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(Pressable()).accessibilityAddTraits(blend == b ? .isSelected : [])
-                    }
-                }
-                .padding(4)
-                .glassed(Capsule(), tint: hex.flatMap { Color(hexString: $0) }?.opacity(0.3), interactive: false, or: Theme.inset)
-            }
-            .onAppear { blend = ids.contains { home.states[$0]?.gradient != nil } }
-        }
-        if canBlend && blend {
-            GradientEditor(start: ids.compactMap { home.states[$0]?.gradient }.first ?? [hex ?? "#FF8A3D", "#F06BD2", "#4C8DFF"]) { home.setGradient(ids, $0) }
-        } else {
-            single(hex)
-        }
-    }
-
-    @ViewBuilder private func single(_ hex: String?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("Color").sectionTitle()
-            Spacer()
-            if let hex {
-                Circle().fill(Color(hexString: hex) ?? .white).frame(width: 12, height: 12)
-                Text(LampColors.name(hex)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text1)
-                Text(hex.uppercased()).font(.subheadline).foregroundStyle(Theme.text3).monospaced()
-            }
-        }
-        ColorWheel(hex: hex) { h in picked = h; home.setColor(ids, hex: h) }
-            .frame(maxWidth: .infinity).padding(.vertical, 6)
-        ScrollView(.horizontal) {
-            HStack(spacing: 10) {
-                ForEach(LampColors.all, id: \.hex) { c in
-                    let sel = LampColors.same(hex, c.hex)
-                    Button { picked = c.hex; home.setColor(ids, hex: c.hex); Haptics.play("selection") } label: {
-                        Circle().fill(Color(hexString: c.hex) ?? .white).frame(width: 36, height: 36)
-                            .padding(4)
-                            .overlay(Circle().strokeBorder(Color(hexString: c.hex) ?? .white, lineWidth: sel ? 2.5 : 0))
-                            .scaleEffect(sel ? 1.06 : 1).animation(.spring(response: 0.3, dampingFraction: 0.6), value: sel)
-                    }
-                    .buttonStyle(.plain).accessibilityLabel(c.name).accessibilityAddTraits(sel ? .isSelected : [])
-                }
-            }
-            .padding(.horizontal, 2).padding(.vertical, 2)
-        }
-        .scrollIndicators(.hidden)
-        .onChange(of: ids.first.flatMap { home.states[$0]?.hex }) { _, _ in picked = nil }
-    }
-}
-
-struct SleepTimerControls: View {
-    @Environment(HomeStore.self) private var home
-    @Environment(\.dismiss) private var dismiss
-    let device: Device
-    var body: some View {
-        let on = home.isOn(device.id)
-        HStack {
-            Text("Turn off in").sectionTitle()
-            Spacer()
-            if let ends = home.timerOn(device: device.id), ends > Date() {
-                Text(timerInterval: Date()...ends, countsDown: true).monospacedDigit().font(.body.weight(.semibold)).foregroundStyle(Color.accentColor)
-            }
-        }
-        if let ends = home.timerOn(device: device.id), ends > Date() {
-            HStack(spacing: 10) {
-                PillButton(title: "Add 15 min", symbol: "plus") { home.startTimer("d:\(device.id)", minutes: max(1, Int(ends.timeIntervalSinceNow / 60) + 15)) }
-                PillButton(title: "Cancel timer", symbol: "xmark") { home.cancelTimer("d:\(device.id)"); dismiss() }
-            }
-        } else {
-            HStack(spacing: 8) {
-                ForEach([15, 30, 60, 90], id: \.self) { m in
-                    Button { home.startTimer("d:\(device.id)", minutes: m); Haptics.play("success"); dismiss() } label: {
-                        Text(m == 60 ? "1 hr" : "\(m) min").font(.subheadline.weight(.semibold)).foregroundStyle(on ? Theme.text1 : Theme.text4)
-                            .frame(maxWidth: .infinity, minHeight: 54)
-                    }
-                    .buttonStyle(KeyStyle(shape: Capsule()))
-                    .disabled(!on)
-                }
-            }
-            if !on { Text("Turn it on to start a timer.").font(.footnote).foregroundStyle(Theme.text3) }
-        }
-    }
-}
-
-struct FanControls: View {
-    @Environment(HomeStore.self) private var home
-    let device: Device
     var body: some View {
         let cur = FanSpeed(rawValue: home.states[device.id]?.fanSpeed ?? "Off") ?? .off
-        VStack(spacing: 28) {
-            BigValue(value: cur == .off ? "Off" : cur.label, caption: "Fan speed")
-            VStack(spacing: 10) {
-                ForEach(FanSpeed.allCases.reversed(), id: \.self) { s in
-                    Button { home.setFan(device.id, s) } label: {
-                        HStack {
-                            Image(systemName: s == .off ? "fan.slash" : "fan")
-                            Text(s == .off ? "Off" : s.label).font(.body.weight(.semibold))
-                            Spacer()
-                            if cur == s { Image(systemName: "checkmark").font(.body.weight(.bold)) }
-                        }
-                        .foregroundStyle(cur == s ? Color.white : Theme.text1)
-                        .padding(.horizontal, 22).frame(height: 58)
-                    }
-                    .buttonStyle(KeyStyle(shape: Capsule(), lit: cur == s))
-                }
+        let idx = drag ?? (speeds.firstIndex(of: cur) ?? 0)
+        let tint = stage.accent
+        VStack(spacing: 22) {
+            VStack(spacing: 4) {
+                Text(speeds[idx].label).font(.system(size: 48, weight: .bold, design: .rounded)).foregroundStyle(Theme.text1).contentTransition(.opacity).animation(.snappy, value: idx)
+                Text(home.roomName(home.roomId(of: device))).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text3)
             }
+            GeometryReader { g in
+                let h = g.size.height, n = speeds.count
+                let stepH = h / CGFloat(n)
+                let shape = RoundedRectangle(cornerRadius: 40, style: .continuous)
+                ZStack(alignment: .bottom) {
+                    shape.fill(tint.mixed(with: .white, 0.78))
+                    Rectangle().fill(tint).frame(height: stepH * CGFloat(idx + 1)).opacity(idx == 0 ? 0 : 1)
+                    VStack(spacing: 0) {
+                        ForEach(Array(speeds.enumerated().reversed()), id: \.offset) { i, s in
+                            HStack {
+                                Text(s.label).font(.subheadline.weight(.semibold))
+                                Spacer()
+                                if i == idx { Capsule().fill(i == 0 ? Theme.text3 : tint.ink).frame(width: 34, height: 5) }
+                            }
+                            .foregroundStyle(i <= idx && idx > 0 ? tint.ink : Theme.text2)
+                            .padding(.horizontal, 24).frame(height: stepH)
+                            .contentShape(Rectangle())
+                            .onTapGesture { home.setFan(device.id, s) }
+                        }
+                    }
+                }
+                .clipShape(shape)
+                .contentShape(shape)
+                .gesture(DragGesture(minimumDistance: 8)
+                    .onChanged { v in
+                        let i = max(0, min(n - 1, Int((h - v.location.y) / stepH)))
+                        if i != drag { drag = i; Haptics.play("selection") }
+                    }
+                    .onEnded { _ in
+                        if let i = drag { home.setFan(device.id, speeds[i]) }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { drag = nil }
+                    })
+                .animation(.spring(response: 0.3, dampingFraction: 0.75), value: idx)
+            }
+            .frame(width: 220, height: 330)
+            .shadow(color: Color(hex: 0x1B2A4A).opacity(0.08), radius: 14, y: 6)
+            TimerRow(target: "d:\(device.id)", ends: home.timerOn(device: device.id)) { onTimer() }
+                .opacity(cur == .off ? 0.5 : 1).disabled(cur == .off)
         }
+        .accessibilityElement(children: .contain)
     }
 }
 
-struct ShadeControls: View {
+/// A shade as a window: pull the shade's edge down or push it up, and let go where you want it
+struct ShadeWindow: View {
     @Environment(HomeStore.self) private var home
+    @Environment(\.stage) private var stage
     let device: Device
-    var wide = false
+    @State private var drag: Int?
+
     var body: some View {
-        let l = home.level(device.id)
-        let layout = wide ? AnyLayout(HStackLayout(alignment: .center, spacing: 56)) : AnyLayout(VStackLayout(spacing: 28))
-        layout {
-          if wide { LevelSlider(value: l, vertical: true, onChange: { home.setLevel(device.id, $0) }).frame(width: 172, height: 340) }
-          VStack(spacing: 28) {
-            BigValue(value: l == 0 ? "Closed" : l >= 100 ? "Open" : "\(l)%", caption: l == 0 || l >= 100 ? "Shade" : "Open")
-            if !wide { LevelSlider(value: l, vertical: true, onChange: { home.setLevel(device.id, $0) }).frame(width: 172, height: 340) }
+        let level = drag ?? home.level(device.id)
+        VStack(spacing: 22) {
+            VStack(spacing: 4) {
+                Text(level == 0 ? "Closed" : level >= 100 ? "Open" : "\(level)% open").font(.system(size: 48, weight: .bold, design: .rounded)).monospacedDigit()
+                    .foregroundStyle(Theme.text1).contentTransition(.numericText()).animation(.snappy, value: level)
+                Text(home.roomName(home.roomId(of: device))).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text3)
+            }
+            GeometryReader { g in
+                let h = g.size.height
+                let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+                let cover = h * CGFloat(100 - level) / 100
+                ZStack(alignment: .top) {
+                    // the day outside
+                    LinearGradient(colors: [Color(hex: 0x8FC7FF), Color(hex: 0xD9EEFF), Color(hex: 0xFFF3D6)], startPoint: .top, endPoint: .bottom)
+                    Rectangle().fill(Color.white.opacity(0.5)).frame(width: 4)
+                    Rectangle().fill(Color.white.opacity(0.5)).frame(height: 4).frame(maxHeight: .infinity, alignment: .center)
+                    // the shade itself
+                    Rectangle().fill(LinearGradient(colors: [Color(hex: 0xF4F1EA), Color(hex: 0xE6E1D6)], startPoint: .top, endPoint: .bottom))
+                        .frame(height: max(14, cover))
+                        .overlay(alignment: .bottom) {
+                            Capsule().fill(Color(hex: 0x9A9488)).frame(width: 64, height: 6).padding(.bottom, 5)
+                        }
+                        .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
+                }
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(Color.white, lineWidth: 6))
+                .contentShape(shape)
+                .gesture(DragGesture(minimumDistance: 4)
+                    .onChanged { v in
+                        let n = max(0, min(100, Int((100 - v.location.y / h * 100).rounded())))
+                        let snapped = n < 4 ? 0 : n > 96 ? 100 : n
+                        if snapped != drag { if snapped / 10 != (drag ?? -1) / 10 { Haptics.tick(snapped) }; drag = snapped }
+                    }
+                    .onEnded { _ in
+                        if let n = drag { home.setLevel(device.id, n) }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { drag = nil }
+                    })
+                .animation(drag == nil ? .spring(response: 0.4, dampingFraction: 0.85) : nil, value: level)
+            }
+            .frame(width: 230, height: 300)
+            .shadow(color: Color(hex: 0x1B2A4A).opacity(0.12), radius: 14, y: 6)
+            .accessibilityElement()
+            .accessibilityLabel("Shade").accessibilityValue(level == 0 ? "Closed" : level >= 100 ? "Open" : "\(level)% open")
+            .accessibilityAdjustableAction { dir in home.setLevel(device.id, max(0, min(100, home.level(device.id) + (dir == .increment ? 10 : -10)))) }
             HStack(spacing: 10) {
                 PillButton(title: "Open", symbol: "arrow.up") { home.shade(device.id, "raise") }
                 PillButton(title: "Stop", symbol: "stop.fill") { home.shade(device.id, "stop") }
                 PillButton(title: "Close", symbol: "arrow.down") { home.shade(device.id, "lower") }
             }
-          }
-          .frame(maxWidth: wide ? 360 : nil)
         }
     }
 }

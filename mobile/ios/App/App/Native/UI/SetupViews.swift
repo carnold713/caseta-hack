@@ -61,12 +61,18 @@ struct RoomsManageView: View {
                     }
                     .swipeActions { Button("Delete", role: .destructive) { deleting = r }.tint(.red) }
                 }
-            } footer: { Text("Open a room to rename it or move lights into it. A light can also be moved from its own page.") }
+                .onMove { from, to in
+                    var ids = home.filingRooms.map(\.id)
+                    ids.move(fromOffsets: from, toOffset: to)
+                    home.orderRooms(ids)
+                }
+            } footer: { Text("This is the order on Home. Drag to change it.") }
             Section {
                 Button { newName = ""; adding = true } label: { Label("Add a room", systemImage: "plus") }
             }
         }
         .setupPage("Rooms")
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { EditButton().tint(.white) } }
         .alert("New room", isPresented: $adding) {
             TextField("Name", text: $newName)
             Button("Add") { let id = home.createRoom(newName); router.open(.roomManage(id)) }
@@ -248,7 +254,7 @@ struct DeviceInfoView: View {
                         .disabled(removing)
                     }
                 } footer: {
-                    Text(home.canRemove(d.id) ? "A hidden \(noun) still works from its remotes." : d.isHue ? "A Hue lamp leaves through the Hue app." : "A Nanoleaf leaves through its own app.")
+                    Text(home.canRemove(d.id) ? "A hidden \(noun) still works from its remotes." : d.isHue ? "A Hue light leaves through the Hue app." : "A Nanoleaf leaves through its own app.")
                 }
             }
             .setupPage("About this \(noun)")
@@ -303,7 +309,7 @@ struct LightSetsView: View {
                         }
                     }
                 }
-            } footer: { Text("A set is a few lights from any rooms that a remote button or a routine can turn on together, like every lamp downstairs.") }
+            } footer: { Text("A set is a few lights from any rooms that a remote button or a routine can turn on together, like every light downstairs.") }
             Section { Button { newName = ""; adding = true } label: { Label("New light set", systemImage: "plus") } }
         }
         .setupPage("Light sets")
@@ -413,39 +419,19 @@ struct TimingView: View {
 }
 
 // ================================================================ the evening
-/// The night hours, the wind-down, lamps that follow the day, and the nightstand
+/// When night starts and ends
 struct EveningView: View {
     @Environment(HomeStore.self) private var home
-    @Environment(Router.self) private var router
 
     var body: some View {
         let s = home.settings
         Form {
             Section {
-                ClockRow(title: "Quiet from", hm: s["night_start"].string ?? "22:30") { home.setNight("night_start", $0) }
+                ClockRow(title: "Night starts", hm: s["night_start"].string ?? "22:30") { home.setNight("night_start", $0) }
                 ClockRow(title: "Night ends", hm: s["night_end"].string ?? "06:30") { home.setNight("night_end", $0) }
-            } header: { Text("The house goes quiet") } footer: { Text("Remote buttons can do something different in these hours, and the wind-down ends here.") }
-
-            Section {
-                NavigationLink(value: Dest.windDown) {
-                    LabeledContent("Evening wind-down", value: s["adaptive"]["enabled"].bool == true ? "On" : "Off")
-                }
-                NavigationLink(value: Dest.followDay) {
-                    let n = home.followIds.filter { home.dev($0) != nil }.count
-                    LabeledContent("Follow the day", value: n == 0 ? "Off" : "\(n) lamp\(n == 1 ? "" : "s")")
-                }
-            }
-
-            Section {
-                ChoiceRow(title: "Night look", value: s["night_look"].string ?? "auto", options: [("auto", "In the night hours"), ("always", "Always"), ("never", "Never")]) { home.setSetting("night_look", .s($0)) }
-                Picker("Night light", selection: Binding(get: { s["night_light"].string ?? "" }, set: { home.setSetting("night_light", $0.isEmpty ? .null : .s($0)) })) {
-                    Text("None").tag("")
-                    ForEach(home.lamps) { Text($0.name).tag($0.id) }
-                }
-                Button { router.nightstand = true } label: { Label("Open the nightstand", systemImage: "moon.stars") }
-            } header: { Text("Nightstand") } footer: { Text("The night light is the one lamp the nightstand turns on low.") }
+            } footer: { Text("Goodnight shows on Home after night starts. Remote buttons can do something different at night, and the wind-down ends here.") }
         }
-        .setupPage("Evening")
+        .setupPage("Night hours")
     }
 }
 
@@ -554,14 +540,14 @@ struct FollowDayView: View {
         let can = home.lamps.filter(\.ct)
         Form {
             if can.isEmpty {
-                Section { Text("No lamp here can change its white. Hue lamps that can will show up on this page.").foregroundStyle(Theme.text3) }
+                Section { Text("No light here can change its white. Hue lights that can will show up on this page.").foregroundStyle(Theme.text3) }
             } else {
                 Section {
-                    Toggle("Every lamp that can", isOn: Binding(get: { can.allSatisfy { home.isFollowing($0.id) } }, set: { home.setFollow(can.map(\.id), $0) }))
+                    Toggle("Every light that can", isOn: Binding(get: { can.allSatisfy { home.isFollowing($0.id) } }, set: { home.setFollow(can.map(\.id), $0) }))
                     Toggle(isOn: Binding(get: { home.settings["follow_day"]["brightness"].bool == true }, set: { home.setFollowBrightness($0) })) {
-                        VStack(alignment: .leading, spacing: 2) { Text("Following lamps dim too"); Text("Using the evening wind-down's levels").font(.footnote).foregroundStyle(Theme.text3) }
+                        VStack(alignment: .leading, spacing: 2) { Text("Dim through the evening"); Text("Using the evening wind-down's levels").font(.footnote).foregroundStyle(Theme.text3) }
                     }
-                } footer: { Text("A following lamp is cool white at midday and warm in the evening. Setting its color by hand pauses it until it is next turned on.") }
+                } footer: { Text("A following light is cool white at midday and warm in the evening. Setting its color by hand pauses it until it is next turned on.") }
                 ForEach(home.rooms) { r in
                     let ls = can.filter { home.roomId(of: $0) == r.id }
                     if !ls.isEmpty {
