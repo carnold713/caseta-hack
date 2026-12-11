@@ -41,7 +41,8 @@ struct ActionEditor: View {
 
     struct Draft: Equatable {
         var what: What = .toggle
-        var target = "h:all"
+        /// one or more: the whole house, rooms, light sets or single lights
+        var targets: [String] = ["h:all"]
         var level = 60
         var minutes = 30
         var scene = ""
@@ -57,6 +58,9 @@ struct ActionEditor: View {
     @State private var sameAtNight = true
     @State private var side = "day"
     @State private var pickingLook = false
+    /// The form shows again each time "Which" comes back from the list of lights. Read the saved button once,
+    /// or the choice just made is thrown away and an unset button goes back to the Lutron app.
+    @State private var loaded = false
 
     private var draft: Binding<Draft> { side == "night" ? $dark : $day }
 
@@ -101,9 +105,9 @@ struct ActionEditor: View {
                     } else if d.what.needsTarget {
                         Section("Which") {
                             NavigationLink {
-                                TargetPicker(what: d.what, target: draft.target)
+                                TargetPicker(what: d.what, picked: draft.targets)
                             } label: {
-                                Text(targets(d.what).contains(d.target) ? label(d.target) : "Choose").foregroundStyle(Theme.text1)
+                                Text(fits(d) ? Words.list(d.targets.map(label)) : "Choose").foregroundStyle(Theme.text1).lineLimit(2)
                             }
                         }
                         .listRowBackground(Theme.surface)
@@ -174,7 +178,10 @@ struct ActionEditor: View {
             .onChange(of: draft.wrappedValue.what) { _, w in
                 // a kind of action that the chosen lights cannot do: start from the first that can
                 let ok = targets(w)
-                if w.needsTarget, !ok.contains(draft.wrappedValue.target), let first = ok.first { draft.wrappedValue.target = first }
+                if w.needsTarget {
+                    let kept = draft.wrappedValue.targets.filter(ok.contains)
+                    draft.wrappedValue.targets = kept.isEmpty ? Array(ok.prefix(1)) : kept
+                }
                 if w == .scene, draft.wrappedValue.scene.isEmpty { draft.wrappedValue.scene = home.scenes.first.map { "p:\($0.id)" } ?? home.lutronScenes.first.map { "s:\($0.id)" } ?? "" }
             }
             .onChange(of: sameAtNight) { _, same in if !same { dark = day } }
@@ -205,13 +212,14 @@ struct ActionEditor: View {
         func check(_ d: Draft) -> String? {
             if d.kept != nil { return nil }
             if d.what == .scene && d.scene.isEmpty { return "Choose a scene" }
-            if d.what.needsTarget && !targets(d.what).contains(d.target) { return "Choose which lights" }
+            if d.what.needsTarget && !fits(d) { return "Choose which lights" }
             return nil
         }
         return check(day) ?? (remote && !sameAtNight ? check(dark) : nil)
     }
 
     // ---------------------------------------------------------------- targets
+    private func fits(_ d: Draft) -> Bool { let ok = targets(d.what); return !d.targets.isEmpty && d.targets.allSatisfy(ok.contains) }
     /// Everything this kind of action can be pointed at, in the order the list shows it
     func targets(_ w: What) -> [String] { targetGroups(w, home).flatMap(\.items) }
     private func label(_ t: String) -> String { ActionEditor.label(t, home) }
@@ -232,7 +240,7 @@ struct ActionEditor: View {
     // ---------------------------------------------------------------- to and from the hub's actions
     private func build(_ d: Draft) -> [JSON]? {
         if let kept = d.kept { return kept }
-        let t = JSON.s(d.target)
+        let t: JSON = d.targets.count == 1 ? .s(d.targets[0]) : .list(d.targets)
         switch d.what {
         case .lutron: return nil
         case .nothing: return []
@@ -266,7 +274,7 @@ struct ActionEditor: View {
         if actions.isEmpty { d.what = .nothing; return d }
         if actions.count > 1 { d.kept = actions; return d }
         let a = actions[0]
-        if let t = a["target"].string { d.target = t }
+        if let t = a["target"].string { d.targets = [t] } else if case .array = a["target"] { d.targets = a["target"].strings }
         let shade = !home.targetDevices(a["target"]).isEmpty && home.targetDevices(a["target"]).allSatisfy { home.dev($0)?.domain == "cover" }
         switch a["type"].string {
         case "level":
@@ -288,6 +296,8 @@ struct ActionEditor: View {
     }
 
     private func load() {
+        guard !loaded else { return }
+        loaded = true
         day = read(unset ? nil : current, fallback: remote ? .lutron : .on)
         if let night { dark = read(night, fallback: .nothing); sameAtNight = false } else { dark = day }
     }
@@ -328,22 +338,33 @@ struct TargetPicker: View {
     @Environment(\.stage) private var stage
     @Environment(\.dismiss) private var dismiss
     let what: ActionEditor.What
-    @Binding var target: String
+    /// several can be picked; the whole house (or all fans, all shades) stands alone
+    @Binding var picked: [String]
     @State private var query = ""
+
+    private func toggle(_ t: String) {
+        if t.hasPrefix("h:") { picked = [t] }
+        else if picked.contains(t) { if picked.count > 1 { picked.removeAll { $0 == t } } }
+        else { picked = picked.filter { !$0.hasPrefix("h:") } + [t] }
+        Haptics.play("selection")
+    }
 
     var body: some View {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         let groups = targetGroups(what, home).map { g in (title: g.title, items: g.items.filter { q.isEmpty || ActionEditor.label($0, home).lowercased().contains(q) }) }.filter { !$0.items.isEmpty }
         List {
             if groups.isEmpty { Text("Nothing here can do that").foregroundStyle(Theme.text3).listRowBackground(Theme.surface) }
+            else if q.isEmpty {
+                Section { EmptyView() } footer: { Text("Pick as many lights and rooms as you like. They all do the same thing.") }
+            }
             ForEach(Array(groups.enumerated()), id: \.offset) { _, g in
                 Section {
                     ForEach(g.items, id: \.self) { t in
-                        Button { target = t; Haptics.play("selection"); dismiss() } label: {
+                        Button { toggle(t) } label: {
                             HStack {
                                 Text(ActionEditor.label(t, home)).foregroundStyle(Theme.text1)
                                 Spacer()
-                                if t == target { Image(systemName: "checkmark").font(.body.weight(.bold)).foregroundStyle(stage.accent) }
+                                if picked.contains(t) { Image(systemName: "checkmark").font(.body.weight(.bold)).foregroundStyle(stage.accent) }
                             }
                         }
                         .listRowBackground(Theme.surface)
@@ -354,6 +375,7 @@ struct TargetPicker: View {
         .scrollContentBackground(.hidden)
         .background(stage.sheet.ignoresSafeArea())
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search lights and rooms")
-        .navigationTitle("Which").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(picked.count > 1 ? "\(picked.count) chosen" : "Which").navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
     }
 }
