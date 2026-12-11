@@ -57,6 +57,9 @@ struct ActionEditor: View {
     @State private var sameAtNight = true
     @State private var side = "day"
     @State private var pickingLook = false
+    /// The form shows again each time "Which" comes back from the list of lights. Read the saved button once,
+    /// or the choice just made is thrown away and an unset button goes back to the Lutron app.
+    @State private var loaded = false
 
     private var draft: Binding<Draft> { side == "night" ? $dark : $day }
 
@@ -288,6 +291,8 @@ struct ActionEditor: View {
     }
 
     private func load() {
+        guard !loaded else { return }
+        loaded = true
         day = read(unset ? nil : current, fallback: remote ? .lutron : .on)
         if let night { dark = read(night, fallback: .nothing); sameAtNight = false } else { dark = day }
     }

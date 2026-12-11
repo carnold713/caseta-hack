@@ -562,6 +562,9 @@ struct RemoteView: View {
     @State private var renaming = false
     @State private var resetting = false
     @State private var newName = ""
+    @State private var confirmRemove = false
+    @State private var removing = false
+    @State private var refused: String?
 
     struct Edit: Identifiable { let key: Int; let gesture: String; var id: String { "\(key)/\(gesture)" } }
 
@@ -615,7 +618,11 @@ struct RemoteView: View {
                         Button("Rename", systemImage: "pencil") { newName = r.name; renaming = true }
                         Button("Remote press timing", systemImage: "hand.tap") { router.open(.timing) }
                         Button("Reset this remote", systemImage: "arrow.counterclockwise", role: .destructive) { resetting = true }
-                    } label: { BarIcon("ellipsis") }
+                        if home.canRemove(r.id) {
+                            Button("Remove remote", systemImage: "trash", role: .destructive) { confirmRemove = true }
+                        }
+                    } label: { if removing { ProgressView() } else { BarIcon("ellipsis") } }
+                    .disabled(removing)
                     .accessibilityLabel("More")
                 }
             }
@@ -644,9 +651,31 @@ struct RemoteView: View {
                     home.editConfig { c in c["bindings"] = .array(c["bindings"].array.filter { $0["device_id"].string != r.id }) }
                 }
             } message: { Text("Its buttons go back to what the Lutron app set.") }
+            .confirmationDialog("Remove \(r.name)?", isPresented: $confirmRemove, titleVisibility: .visible) {
+                Button("Remove", role: .destructive) { remove(r) }
+            } message: { Text("It is unpaired from your Lutron bridge and its button settings are deleted. To use it again, add it as a new device.") }
+            .alert("The bridge would not let it go", isPresented: Binding(get: { refused != nil }, set: { if !$0 { refused = nil } })) {
+                Button("Try again") { remove(r) }
+                Button("Remove from this app only", role: .destructive) { home.removeFromAppOnly(r.id); leave() }
+                Button("Keep it", role: .cancel) {}
+            } message: { Text("\(refused ?? "") You can take it out of this app only: it stays paired to the bridge, and the Lutron app can remove it from there.") }
         } else {
             ContentUnavailableView("This remote is gone", systemImage: "av.remote").frame(maxWidth: .infinity, maxHeight: .infinity).pushedSheet("")
         }
+    }
+
+    private func remove(_ r: Device) {
+        removing = true
+        Task {
+            do { try await home.removeDevice(r.id); removing = false; Haptics.play("success"); leave() }
+            catch { removing = false; refused = error.localizedDescription }
+        }
+    }
+    /// Its page is gone with it: back to the list it was opened from
+    private func leave() {
+        var p = router.paths[router.section] ?? []
+        p.removeAll { $0 == .remote(remoteId) || $0 == .deviceInfo(remoteId) }
+        router.paths[router.section] = p
     }
 }
 
