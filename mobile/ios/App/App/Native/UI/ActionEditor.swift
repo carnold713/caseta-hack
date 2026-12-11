@@ -17,7 +17,7 @@ struct ActionEditor: View {
     var onSave: ([JSON]?, [JSON]?) -> Void
 
     enum What: String, CaseIterable, Identifiable {
-        case on, off, toggle, level, look, scene, timer, fan, shade, brighten, dim, nothing, lutron
+        case on, off, toggle, level, up, down, look, scene, timer, fan, shade, brighten, dim, nothing, lutron
         var id: String { rawValue }
         var label: String {
             switch self {
@@ -28,6 +28,8 @@ struct ActionEditor: View {
             case .look: return "Set a look"
             case .scene: return "Set a scene"
             case .timer: return "Turn off in…"
+            case .up: return "A little brighter"
+            case .down: return "A little dimmer"
             case .fan: return "Set fan speed"
             case .shade: return "Move a shade"
             case .brighten: return "Brighten while held"
@@ -45,6 +47,8 @@ struct ActionEditor: View {
         var targets: [String] = ["h:all"]
         var level = 60
         var minutes = 30
+        /// how far a little brighter or dimmer goes on each press, in percent
+        var step = 10
         var scene = ""
         var look: Look = .white(2700)
         var fan: FanSpeed = .medium
@@ -130,6 +134,11 @@ struct ActionEditor: View {
                                     }
                                 }
                             }
+                            .listRowBackground(Theme.surface)
+                        case .up, .down:
+                            Section {
+                                Stepper("\(d.step)% each press", value: draft.step, in: 5...25, step: 5)
+                            } header: { Text("Step") } footer: { Text("Only lights that are already on change. Dimming stops at 1% and never turns a light off.") }
                             .listRowBackground(Theme.surface)
                         case .timer:
                             Section("After") {
@@ -248,6 +257,8 @@ struct ActionEditor: View {
         case .off: return [["type": "level", "target": t, "level": "off"]]
         case .toggle: return [["type": "level", "target": t, "level": "toggle"]]
         case .level: return [["type": "level", "target": t, "level": .n(d.level)]]
+        case .up: return [["type": "step", "target": t, "delta": .n(d.step)]]
+        case .down: return [["type": "step", "target": t, "delta": .n(-d.step)]]
         case .brighten: return [["type": "raise", "target": t]]
         case .dim: return [["type": "lower", "target": t, "floor": 1]]
         case .timer: return [["type": "timer", "target": t, "minutes": .n(d.minutes)]]
@@ -282,6 +293,10 @@ struct ActionEditor: View {
         case "raise": if shade { d.what = .shade; d.shade = "raise" } else { d.what = .brighten }
         case "lower": if shade { d.what = .shade; d.shade = "lower" } else { d.what = .dim }
         case "stop": d.what = .shade; d.shade = "stop"
+        case "step":
+            let delta = a["delta"].int ?? 10
+            let ds = home.targetDevices(a["target"])
+            if !ds.isEmpty && ds.allSatisfy({ home.dev($0)?.domain == "fan" }) { d.kept = actions } else { d.what = delta > 0 ? .up : .down; d.step = max(5, min(25, abs(delta))) }
         case "timer": d.what = .timer; d.minutes = a["minutes"].int ?? 30
         case "fan": d.what = .fan; d.fan = FanSpeed(rawValue: a["speed"].string ?? "") ?? .medium
         case "preset": d.what = .scene; d.scene = "p:" + (a["preset_id"].string ?? "")
@@ -310,7 +325,7 @@ struct ActionEditor: View {
         case .fan: return d.domain == "fan"
         case .shade: return d.domain == "cover"
         case .look: return d.hasLooks
-        case .level, .brighten, .dim: return d.isDimmer
+        case .level, .up, .down, .brighten, .dim: return d.isDimmer
         default: return d.isLamp
         }
     }
