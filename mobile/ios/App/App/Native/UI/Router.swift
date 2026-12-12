@@ -58,6 +58,8 @@ final class Router {
     var whatsOn = false
     /// Automations shows routines or remotes
     var automations = "routines"
+    /// Which half Devices opens on, when something asked for the remotes
+    var devicesTab: String?
 
     func path(_ s: AppSection) -> Binding<[Dest]> {
         Binding(get: { self.paths[s] ?? [] }, set: { self.paths[s] = $0 })
@@ -113,7 +115,7 @@ final class Router {
         switch parts.first {
         case "scenes": section = .scenes; paths[.scenes] = []
         case "routines": section = .automations; automations = "routines"; paths[.automations] = []
-        case "remotes": section = .automations; automations = "remotes"; paths[.automations] = []
+        case "remotes", "devices": section = .home; devicesTab = parts.first == "remotes" ? "remotes" : nil; paths[.home] = [.settings, .devices]
         case "settings": section = .home; paths[.home] = [.settings]
         case "room" where parts.count > 1: section = .home; paths[.home] = [.room(parts[1])]
         case "light" where parts.count > 1: section = .home; paths[.home] = [.light(parts[1])]

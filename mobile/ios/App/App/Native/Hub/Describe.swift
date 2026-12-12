@@ -88,7 +88,7 @@ extension HomeStore {
         let p = hm.split(separator: ":").compactMap { Int($0) }
         guard p.count == 2 else { return hm }
         let h = p[0], m = p[1]
-        return "\(h % 12 == 0 ? 12 : h % 12):\(String(format: "%02d", m)) \(h >= 12 ? "pm" : "am")"
+        return "\(h % 12 == 0 ? 12 : h % 12):\(String(format: "%02d", m)) \(h >= 12 ? "PM" : "AM")"
     }
     static func clock(_ d: Date) -> String {
         let c = Calendar.current.dateComponents([.hour, .minute], from: d)
