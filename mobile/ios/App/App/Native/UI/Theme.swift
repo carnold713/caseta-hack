@@ -1,36 +1,44 @@
 import SwiftUI
 
-/// The look: a bright blue stage with the page on a soft white sheet, white cards, and blue for whatever is on.
+/// The look: calm pages on a soft fade of the color the lights are giving off, white cards with a faint shadow, a
+/// serif for titles and the big numbers, and near black for whatever is chosen. A lit room or lamp shows a hero in
+/// its own color at the top of its page.
 enum Theme {
-    static let blue = Color(hex: 0x0560FD)
-    static let blueDeep = Color(hex: 0x0449C9)
-    static let blueSoft = Color(hex: 0xE5EDFF)
-    static let bg = Color(hex: 0xF4F5F8)          // the sheet
-    static let surface = Color.white              // a card on it
-    static let inset = Color(hex: 0xECEEF3)
-    static let line = Color(hex: 0xE2E5EB)
-    static let text1 = Color(hex: 0x0B0F1A)
-    static let text2 = Color(hex: 0x3F4656)
-    static let text3 = Color(hex: 0x8B92A1)
-    static let text4 = Color(hex: 0xB9BFCA)
+    static let ink = Color(hex: 0x161412)
+    static let blue = Color(hex: 0x3F74FF)
+    static let blueDeep = Color(hex: 0x1437C4)
+    static let blueSoft = Color(hex: 0xE3EAFB)
+    /// the page where nothing sets its color: a cool pale gray
+    static let bg = Color(hex: 0xECEEF4)
+    static let surface = Color.white
+    /// a card on the fade: white, letting a little of the wash through
+    static let card = Color.white.opacity(0.78)
+    static let inset = Color(hex: 0xF4F3F1)
+    static let line = Color(hex: 0xECEAE6)
+    static let text1 = ink
+    static let text2 = Color(hex: 0x55514D)
+    static let text3 = Color(hex: 0x6E6A66)
+    static let text4 = Color(hex: 0xB8B3AD)
     static let teal = blue
     static let lutron = Color(hex: 0x4C8FE4)
-    /// the accent, and the color of anything on
-    static let copper = blue
-    static let copperHi = Color(hex: 0x4D8DFF)
-    static let copperLo = blueDeep
-    static let tileOn = blue
+    /// the accent: near black, as on the chosen chip or segment
+    static let copper = ink
+    static let copperHi = Color(hex: 0x3A3632)
+    static let copperLo = ink
+    static let tileOn = ink
     static let tileOnInk = Color.white
     static let tileOnMeta = Color.white.opacity(0.75)
 
-    static let amber = Color(hex: 0xF5A524)
-    static let red = Color(hex: 0xD92D20)
+    static let amber = Color(hex: 0xF29A1F)
+    static let red = Color(hex: 0xD92D3F)
     static let sunGold = Color(hex: 0xFFD27A)
     /// the dark plate a scene's colors are shown on
-    static let nightWell = Color(hex: 0x121A33)
+    static let nightWell = Color(hex: 0x1C1A18)
+    /// the soft shadow under a card
+    static let shadow = Color.black.opacity(0.05)
 
-    static let cardRadius: CGFloat = 24
-    static let groupRadius: CGFloat = 22
+    static let cardRadius: CGFloat = 26
+    static let groupRadius: CGFloat = 24
     static let sheetRadius: CGFloat = 36
 
     /// The color a light gives off: its own color, its white, or blue
@@ -85,7 +93,7 @@ extension View {
     func raised<S: InsettableShape>(_ shape: S, fill: AnyShapeStyle = AnyShapeStyle(Theme.surface), pressed: Bool = false, glow: Color? = nil) -> some View {
         background {
             shape.fill(fill)
-                .shadow(color: (glow ?? Color(hex: 0x1B2A4A)).opacity(glow == nil ? (pressed ? 0.03 : 0.07) : 0.3), radius: pressed ? 4 : 14, y: pressed ? 1 : 6)
+                .shadow(color: (glow ?? .black).opacity(glow == nil ? (pressed ? 0.03 : 0.05) : 0.3), radius: pressed ? 4 : 8, y: pressed ? 1 : 4)
         }
     }
     /// A soft gray recess
@@ -93,7 +101,7 @@ extension View {
         background { shape.fill(fill) }
     }
     func card(_ radius: CGFloat = Theme.cardRadius, fill: Color? = nil) -> some View {
-        raised(RoundedRectangle(cornerRadius: radius, style: .continuous), fill: AnyShapeStyle(fill ?? Theme.surface))
+        raised(RoundedRectangle(cornerRadius: radius, style: .continuous), fill: AnyShapeStyle(fill ?? Theme.card))
     }
     /// The page as a white sheet with round shoulders, running to the bottom of the screen
     func sheetBody() -> some View { modifier(SheetBody()) }
@@ -102,38 +110,59 @@ extension View {
     /// A list keeps its right margin beside the system's vertical bar, where the system would otherwise run its rows to the edge
     func besideBar() -> some View { modifier(BesideBar()) }
     func sectionTitle() -> some View {
-        font(.title3.weight(.bold)).foregroundStyle(Theme.text1)
+        font(.ui(size: 15, .semibold, relativeTo: .headline)).foregroundStyle(Theme.text1)
     }
 }
 
-/// The colors around a page. Blue with a soft white sheet, until a lit lamp's own page (or a lit room's) takes them
-/// over: the stage becomes the color the light is giving off, the sheet a pale wash of it, and the accent a deeper
-/// shade of it that still reads on white.
+/// The colors around a page. Every page sits on a soft fade from a pale wash at the top to white. Where nothing sets
+/// it the wash is a cool gray; on a lit room or lamp (and on Home while lights are on) it is a pale wash of the light's
+/// color, and that page's hero is drawn in the color itself.
 struct Stage: Equatable {
+    /// the light's own color, for a hero
     var color: Color = Theme.blue
+    /// the wash at the top of the page
     var sheet: Color = Theme.bg
-    var ink: Color = .white
-    var accent: Color = Theme.blue
+    /// words on the page
+    var ink: Color = Theme.text1
+    /// words on the hero
+    var heroInk: Color = .white
+    /// whatever is chosen
+    var accent: Color = Theme.ink
     var soft: Color = Theme.blueSoft
-    /// how much light spills into the header: 0 for none, 1 for a lamp at full
+    /// how much light spills into the page: 0 for none, 1 for a lamp at full
     var glow: Double = 0
+    /// the page shows a hero under the status bar
+    var hero = false
+    /// several colors at once, for a mesh
+    var colors: [Color] = []
+    /// the page goes dark (night, or the moment after Goodnight)
+    var dark = false
 
     init() {}
+    init(wash: Color) { sheet = wash }
     /// The lights have just gone out here: the page falls dark for a moment before it settles
     static let night: Stage = {
         var s = Stage()
-        s.color = Color(hex: 0x0A1026)
-        s.sheet = Theme.bg.mixed(with: Color(hex: 0x0A1026), 0.14)
+        s.color = Color(hex: 0x1C1A18)
+        s.sheet = Color(hex: 0x2A2724)
+        s.dark = true
         return s
     }()
-    init(light raw: Color, level: Int = 100) {
+    init(light raw: Color, level: Int = 100, colors: [Color] = [], hero: Bool = false) {
         glow = Double(max(0, min(100, level))) / 100
         let c = raw.staged
         color = c
-        sheet = c.mixed(with: .white, 0.84)
-        ink = c.ink
-        accent = c.deepened
+        sheet = c.heroVivid.mixed(with: .white, 0.82)
+        heroInk = .white
         soft = c.mixed(with: .white, 0.7)
+        self.colors = colors.count > 1 ? colors.map(\.staged) : []
+        self.hero = hero
+    }
+    /// The page behind everything: the wash fading to white
+    var fade: LinearGradient {
+        LinearGradient(stops: [.init(color: sheet, location: 0), .init(color: sheet, location: 0.36),
+                               .init(color: dark ? sheet.mixed(with: .black, 0.3) : .white, location: 0.72)],
+                       startPoint: .top, endPoint: .bottom)
     }
 }
 extension EnvironmentValues {
@@ -165,27 +194,24 @@ extension Color {
     }
 }
 
+/// A page's body. Pages no longer sit on a sheet of their own: they lie straight on the fade.
 private struct SheetBody: ViewModifier {
-    @Environment(\.stage) private var stage
     func body(content: Content) -> some View {
-        let shape = UnevenRoundedRectangle(topLeadingRadius: Theme.sheetRadius, topTrailingRadius: Theme.sheetRadius, style: .continuous)
-        content
-            .scrollContentBackground(.hidden)
-            .background { shape.fill(stage.sheet).ignoresSafeArea(edges: .bottom) }
-            .mask { shape.ignoresSafeArea(edges: .bottom) }
+        content.scrollContentBackground(.hidden)
     }
 }
+/// A page opened from another, on the fade, its title small in the bar
 private struct PushedSheet: ViewModifier {
     @Environment(\.stage) private var stage
     let title: String
     func body(content: Content) -> some View {
         content
-            .sheetBody()
-            .background(stage.color.ignoresSafeArea())
+            .scrollContentBackground(.hidden)
+            .background(stage.fade.ignoresSafeArea())
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
-            .toolbarColorScheme(stage.ink == .white ? .dark : .light, for: .navigationBar)
+            .toolbarColorScheme(stage.dark ? .dark : .light, for: .navigationBar)
     }
 }
 
@@ -238,7 +264,7 @@ struct GoodnightSweep: View {
             VStack(spacing: 14) {
                 Image(systemName: "moon.stars.fill").font(.system(size: 54)).foregroundStyle(.white)
                     .symbolEffect(.bounce, value: shown)
-                Text("Goodnight").font(.title2.weight(.bold)).foregroundStyle(.white)
+                Text("Goodnight").font(.ui(.title2, .bold)).foregroundStyle(.white)
             }
             .opacity(shown ? 1 : 0).offset(y: shown ? 0 : -18)
         }

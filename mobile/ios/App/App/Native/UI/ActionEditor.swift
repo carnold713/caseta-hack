@@ -119,7 +119,7 @@ struct ActionEditor: View {
                         case .level:
                             Section("Brightness") {
                                 Slab(value: d.level, tint: stage.accent, height: 52, radius: 18, onChange: { draft.wrappedValue.level = max(1, $0) }) { shown, ink, _ in
-                                    Text("\(max(1, shown))%").font(.body.weight(.bold)).monospacedDigit().foregroundStyle(ink).padding(.horizontal, 18)
+                                    Text("\(max(1, shown))%").font(.ui(.body, .bold)).monospacedDigit().foregroundStyle(ink).padding(.horizontal, 18)
                                 }
                                 .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
                             }
@@ -163,8 +163,8 @@ struct ActionEditor: View {
                 Section {
                     let acts = nightOff ? build(day) : build(d)
                     Text(acts.map { $0.isEmpty ? "do nothing" : Words.lower(Words.imperative(home.describe($0))) } ?? "do what the Lutron app set")
-                        .font(.body.weight(.semibold)).foregroundStyle(Theme.text1)
-                    if let why = invalid { Text(why).font(.footnote).foregroundStyle(Theme.red) }
+                        .font(.ui(.body, .semibold)).foregroundStyle(Theme.text1)
+                    if let why = invalid { Text(why).font(.ui(.footnote)).foregroundStyle(Theme.red) }
                 } header: { Text("It will") }
                 .listRowBackground(Theme.surface)
             }
@@ -379,7 +379,7 @@ struct TargetPicker: View {
                             HStack {
                                 Text(ActionEditor.label(t, home)).foregroundStyle(Theme.text1)
                                 Spacer()
-                                if picked.contains(t) { Image(systemName: "checkmark").font(.body.weight(.bold)).foregroundStyle(stage.accent) }
+                                if picked.contains(t) { Image(systemName: "checkmark").font(.ui(.body, .bold)).foregroundStyle(stage.accent) }
                             }
                         }
                         .listRowBackground(Theme.surface)

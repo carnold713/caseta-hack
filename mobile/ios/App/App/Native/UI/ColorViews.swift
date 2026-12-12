@@ -96,7 +96,7 @@ struct SkyWhite: View {
                     Circle().strokeBorder(Color.white, style: StrokeStyle(lineWidth: isDocked ? 3 : 2, dash: isDocked ? [] : [3, 4]))
                         .frame(width: isDocked ? 58 : 46, height: isDocked ? 58 : 46)
                         .position(o).allowsHitTesting(false)
-                    Text(isDocked ? "Following the day" : "Now outside").font(.caption2.weight(.semibold)).foregroundStyle(.white)
+                    Text(isDocked ? "Following the day" : "Now outside").font(.ui(.caption2, .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 8).padding(.vertical, 4).background(Color.black.opacity(0.3), in: Capsule())
                         .fixedSize()
                         .position(x: min(max(o.x, 64), w - 64), y: max(16, o.y - 44))

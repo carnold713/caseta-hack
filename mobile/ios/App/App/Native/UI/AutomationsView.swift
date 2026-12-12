@@ -65,8 +65,8 @@ struct RoutinesList: View {
         if rs.isEmpty {
             VStack(spacing: 12) {
                 Image(systemName: "clock.arrow.2.circlepath").font(.system(size: 36)).foregroundStyle(Theme.text4)
-                Text("Nothing scheduled").font(.headline).foregroundStyle(Theme.text1)
-                Text("Have the lights come on at sunset.").font(.subheadline).foregroundStyle(Theme.text3)
+                Text("Nothing scheduled").font(.ui(.headline)).foregroundStyle(Theme.text1)
+                Text("Have the lights come on at sunset.").font(.ui(.subheadline)).foregroundStyle(Theme.text3)
                 PillButton(title: "Set that up", prominent: true, action: onNew).frame(maxWidth: 220)
             }
             .frame(maxWidth: .infinity).padding(.top, 50)
@@ -173,7 +173,7 @@ struct DayRibbon: View {
                 Spacer()
                 if let s = home.sun["sunset"].string { Label(HomeStore.clock(s), systemImage: "sunset.fill") }
             }
-            .font(.caption).foregroundStyle(Theme.text3).symbolRenderingMode(.hierarchical)
+            .font(.ui(.caption)).foregroundStyle(Theme.text3).symbolRenderingMode(.hierarchical)
         }
         .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 12)
         .card(24)
@@ -192,9 +192,9 @@ struct RoutineCard: View {
         HStack(alignment: .center, spacing: 12) {
             Button { router.open(.routine(r.id)) } label: {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(home.whenText(r.at)).font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit().foregroundStyle(r.enabled ? Theme.text1 : Theme.text3)
-                    Text(r.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text2).lineLimit(1)
-                    Text(home.routineLine(r)).font(.footnote).foregroundStyle(Theme.text3).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(home.whenText(r.at)).font(.serif(24)).monospacedDigit().foregroundStyle(r.enabled ? Theme.text1 : Theme.text3)
+                    Text(r.name).font(.ui(.subheadline, .semibold)).foregroundStyle(Theme.text2).lineLimit(1)
+                    Text(home.routineLine(r)).font(.ui(.footnote)).foregroundStyle(Theme.text3).lineLimit(2).multilineTextAlignment(.leading)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -232,7 +232,7 @@ struct RoutineView: View {
             let type = r.at["type"].string ?? "time"
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    TextField(isDraft ? suggestedName(r) : "Name", text: $name).font(.title3.weight(.bold)).submitLabel(.done)
+                    TextField(isDraft ? suggestedName(r) : "Name", text: $name).font(.ui(.title3, .bold)).submitLabel(.done)
                         .onSubmit { change { $0["name"] = .s(name) } }
                         .padding(.horizontal, 18).frame(height: 56).card(22)
 
@@ -246,23 +246,23 @@ struct RoutineView: View {
                                     .datePickerStyle(.wheel).labelsHidden().frame(height: 120).clipped()
                             } else if home.sun[type].isNull {
                                 Button { dismissAll(); router.section = .home; router.paths[.home] = [.settings, .whereHome] } label: {
-                                    Label("Set where your home is to use sunrise and sunset", systemImage: "location").font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
+                                    Label("Set where your home is to use sunrise and sunset", systemImage: "location").font(.ui(.subheadline, .semibold)).multilineTextAlignment(.leading)
                                 }
                             } else {
                                 let off = r.at["offset_min"].int ?? 0
                                 HStack(spacing: 12) {
                                     stepButton("minus", "Earlier") { change { $0["at"]["offset_min"] = .n(max(-180, off - 15)) } }
                                     VStack(spacing: 2) {
-                                        Text(off == 0 ? "At \(type)" : Words.capital(home.whenText(r.at))).font(.body.weight(.bold)).foregroundStyle(Theme.text1)
+                                        Text(off == 0 ? "At \(type)" : Words.capital(home.whenText(r.at))).font(.ui(.body, .bold)).foregroundStyle(Theme.text1)
                                             .contentTransition(.numericText()).animation(.snappy, value: off)
-                                        if let t = home.whenToday(r.at) { Text("Today that's \(HomeStore.clock(t))").font(.footnote).foregroundStyle(Theme.text3) }
+                                        if let t = home.whenToday(r.at) { Text("Today that's \(HomeStore.clock(t))").font(.ui(.footnote)).foregroundStyle(Theme.text3) }
                                     }
                                     .frame(maxWidth: .infinity)
                                     stepButton("plus", "Later") { change { $0["at"]["offset_min"] = .n(min(180, off + 15)) } }
                                 }
                             }
                             DaysPicker(days: r.days) { d in change { $0["days"] = .array(d.sorted().map { .n($0) }) } }
-                            Text(r.days.isEmpty ? "Pick at least 1 day" : HomeStore.daysText(r.days)).font(.footnote).foregroundStyle(r.days.isEmpty ? Theme.red : Theme.text3)
+                            Text(r.days.isEmpty ? "Pick at least 1 day" : HomeStore.daysText(r.days)).font(.ui(.footnote)).foregroundStyle(r.days.isEmpty ? Theme.red : Theme.text3)
                         }
                         .padding(16).card(24)
                     }
@@ -270,7 +270,7 @@ struct RoutineView: View {
                     section("Do") {
                         Button { editingWhat = true } label: {
                             HStack {
-                                Text(r.actions.isEmpty ? "Choose what happens" : Words.imperative(home.describe(r.actions))).font(.body.weight(.semibold))
+                                Text(r.actions.isEmpty ? "Choose what happens" : Words.imperative(home.describe(r.actions))).font(.ui(.body, .semibold))
                                     .foregroundStyle(r.actions.isEmpty ? Theme.text3 : Theme.text1).multilineTextAlignment(.leading)
                                 Spacer(minLength: 8)
                                 Chevron()
@@ -282,11 +282,11 @@ struct RoutineView: View {
 
                     VStack(alignment: .leading, spacing: 8) {
                         CardGroup {
-                            Toggle(isOn: Binding(get: { r.enabled }, set: { v in change { $0["enabled"] = .bool(v) } })) { Text("On").font(.body.weight(.semibold)).foregroundStyle(Theme.text1) }
+                            Toggle(isOn: Binding(get: { r.enabled }, set: { v in change { $0["enabled"] = .bool(v) } })) { Text("On").font(.ui(.body, .semibold)).foregroundStyle(Theme.text1) }
                                 .padding(.horizontal, 16).padding(.vertical, 10)
                             Hairline(inset: 16)
                             HStack {
-                                Text("Only if").font(.body.weight(.semibold)).foregroundStyle(Theme.text1)
+                                Text("Only if").font(.ui(.body, .semibold)).foregroundStyle(Theme.text1)
                                 Spacer()
                                 Picker("Only if", selection: Binding(get: { r.raw["only_if"].string ?? "" }, set: { v in change { $0["only_if"] = v.isEmpty ? .null : .s(v) } })) {
                                     Text("Always").tag(""); Text("Something is on").tag("any_on"); Text("Everything is off").tag("all_off")
@@ -298,9 +298,9 @@ struct RoutineView: View {
                                 Hairline(inset: 16)
                                 Toggle(isOn: Binding(get: { r.skipUntil != nil }, set: { home.skipNext(r, $0) })) {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("Skip next run").font(.body.weight(.semibold)).foregroundStyle(Theme.text1)
+                                        Text("Skip next run").font(.ui(.body, .semibold)).foregroundStyle(Theme.text1)
                                         if r.skipUntil != nil, let next = home.nextRun(r.id) {
-                                            Text("Back on \(next.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))").font(.footnote).foregroundStyle(Theme.text3)
+                                            Text("Back on \(next.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))").font(.ui(.footnote)).foregroundStyle(Theme.text3)
                                         }
                                     }
                                 }
@@ -308,8 +308,8 @@ struct RoutineView: View {
                             }
                         }
                         .tint(stage.accent)
-                        if r.raw["only_if"].string == "any_on" { Text("Skips the run when every light is off.").font(.footnote).foregroundStyle(Theme.text3).padding(.leading, 4) }
-                        if r.raw["only_if"].string == "all_off" { Text("Skips the run when any light is on.").font(.footnote).foregroundStyle(Theme.text3).padding(.leading, 4) }
+                        if r.raw["only_if"].string == "any_on" { Text("Skips the run when every light is off.").font(.ui(.footnote)).foregroundStyle(Theme.text3).padding(.leading, 4) }
+                        if r.raw["only_if"].string == "all_off" { Text("Skips the run when any light is on.").font(.ui(.footnote)).foregroundStyle(Theme.text3).padding(.leading, 4) }
                     }
                 }
                 .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 32)
@@ -391,7 +391,7 @@ struct RoutineView: View {
     }
     private func stepButton(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.body.weight(.bold)).foregroundStyle(stage.accent)
+            Image(systemName: symbol).font(.ui(.body, .bold)).foregroundStyle(stage.accent)
                 .frame(width: 48, height: 48).background(stage.accent.opacity(0.12), in: Circle())
         }
         .buttonStyle(Pressable()).buttonRepeatBehavior(.enabled).accessibilityLabel(label)
@@ -424,7 +424,7 @@ struct DaysPicker: View {
                     var s = Set(days); if on { s.remove(d) } else { s.insert(d) }
                     onChange(Array(s))
                 } label: {
-                    Text(["S", "M", "T", "W", "T", "F", "S"][d]).font(.subheadline.weight(.bold))
+                    Text(["S", "M", "T", "W", "T", "F", "S"][d]).font(.ui(.subheadline, .bold))
                         .foregroundStyle(on ? stage.accent.ink : Theme.text2)
                         .frame(maxWidth: .infinity, minHeight: 40)
                 }
@@ -449,8 +449,8 @@ struct RemotesList: View {
         if home.remotes.isEmpty {
             VStack(spacing: 12) {
                 Image(systemName: "av.remote").font(.system(size: 36)).foregroundStyle(Theme.text4)
-                Text("No remotes").font(.headline).foregroundStyle(Theme.text1)
-                Text("Pico remotes paired with your bridge show up here.").font(.subheadline).foregroundStyle(Theme.text3).multilineTextAlignment(.center)
+                Text("No remotes").font(.ui(.headline)).foregroundStyle(Theme.text1)
+                Text("Pico remotes paired with your bridge show up here.").font(.ui(.subheadline)).foregroundStyle(Theme.text3).multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity).padding(.top, 50)
         }
@@ -460,9 +460,9 @@ struct RemotesList: View {
                     VStack(alignment: .leading, spacing: 10) {
                         PicoDrawing(remote: r, small: true).frame(height: 96).frame(maxWidth: .infinity)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(r.name).font(.subheadline.weight(.bold)).foregroundStyle(Theme.text1).lineLimit(1)
-                            Text(home.roomName(home.roomId(of: r))).font(.caption).foregroundStyle(Theme.text3).lineLimit(1)
-                            Text(home.remoteLine(r)).font(.caption).foregroundStyle(Theme.text3).lineLimit(1)
+                            Text(r.name).font(.ui(.subheadline, .bold)).foregroundStyle(Theme.text1).lineLimit(1)
+                            Text(home.roomName(home.roomId(of: r))).font(.ui(.caption)).foregroundStyle(Theme.text3).lineLimit(1)
+                            Text(home.remoteLine(r)).font(.ui(.caption)).foregroundStyle(Theme.text3).lineLimit(1)
                         }
                     }
                     .padding(14)
@@ -523,8 +523,8 @@ struct PicoDrawing: View {
                         }
                         .shadow(color: isLit ? stage.accent.opacity(0.8) : .black.opacity(0.25), radius: isLit ? 8 : 1.5, y: isLit ? 0 : 1.5)
                         if !small {
-                            if raise { Image(systemName: label == "Raise" ? "chevron.up" : "chevron.down").font(.footnote.weight(.bold)).foregroundStyle(isLit ? stage.accent.ink : Color(hex: 0x6B716F)) }
-                            else if !round { Text(label).font(.footnote.weight(.semibold)).foregroundStyle(isLit ? stage.accent.ink : Color(hex: 0x3D4341)) }
+                            if raise { Image(systemName: label == "Raise" ? "chevron.up" : "chevron.down").font(.ui(.footnote, .bold)).foregroundStyle(isLit ? stage.accent.ink : Color(hex: 0x6B716F)) }
+                            else if !round { Text(label).font(.ui(.footnote, .semibold)).foregroundStyle(isLit ? stage.accent.ink : Color(hex: 0x3D4341)) }
                         }
                     }
                     .scaleEffect(isLit ? 0.94 : 1)
@@ -573,8 +573,8 @@ struct RemoteView: View {
             ScrollView {
                 VStack(spacing: 22) {
                     VStack(spacing: 4) {
-                        Text(Pico.modelNames[r.type] ?? "Remote").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text2)
-                        Text(home.roomName(home.roomId(of: r))).font(.footnote).foregroundStyle(Theme.text3)
+                        Text(Pico.modelNames[r.type] ?? "Remote").font(.ui(.subheadline, .semibold)).foregroundStyle(Theme.text2)
+                        Text(home.roomName(home.roomId(of: r))).font(.ui(.footnote)).foregroundStyle(Theme.text3)
                     }
                     PicoDrawing(remote: r, selected: key, lit: lit) { k in key = k; Haptics.play("selection") }
                     if let k = key {
@@ -587,8 +587,8 @@ struct RemoteView: View {
                                     Button { editing = Edit(key: k, gesture: g.0) } label: {
                                         HStack(spacing: 12) {
                                             VStack(alignment: .leading, spacing: 2) {
-                                                Text(g.1).font(.body.weight(.semibold)).foregroundStyle(Theme.text1)
-                                                Text(line.text).font(.footnote).foregroundStyle(line.set ? Theme.text2 : Theme.text3).lineLimit(3).multilineTextAlignment(.leading)
+                                                Text(g.1).font(.ui(.body, .semibold)).foregroundStyle(Theme.text1)
+                                                Text(line.text).font(.ui(.footnote)).foregroundStyle(line.set ? Theme.text2 : Theme.text3).lineLimit(3).multilineTextAlignment(.leading)
                                             }
                                             Spacer(minLength: 8)
                                             Chevron()
@@ -603,7 +603,7 @@ struct RemoteView: View {
                         .transition(.opacity.combined(with: .offset(y: 8)))
                         .id(k)
                     } else {
-                        Text("Press a button on the remote, or tap one here.").font(.subheadline).foregroundStyle(Theme.text3).multilineTextAlignment(.center).padding(.horizontal, 24)
+                        Text("Press a button on the remote, or tap one here.").font(.ui(.subheadline)).foregroundStyle(Theme.text3).multilineTextAlignment(.center).padding(.horizontal, 24)
                     }
                 }
                 .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 32)
@@ -697,7 +697,7 @@ struct ActivityView: View {
             LazyVStack(alignment: .leading, spacing: 18) {
                 GlassSegments(items: [("all", "All", nil), ("remotes", "Remotes", nil), ("routines", "Routines", nil), ("app", "App", nil)], selection: filter, height: 38) { filter = $0 }
                 if items.isEmpty {
-                    Text(filter == "all" ? "Nothing yet" : "Nothing from \(filter == "app" ? "the app" : filter) yet").font(.subheadline).foregroundStyle(Theme.text3)
+                    Text(filter == "all" ? "Nothing yet" : "Nothing from \(filter == "app" ? "the app" : filter) yet").font(.ui(.subheadline)).foregroundStyle(Theme.text3)
                         .frame(maxWidth: .infinity).padding(.top, 40)
                 }
                 ForEach(days, id: \.key) { day, list in
@@ -708,13 +708,13 @@ struct ActivityView: View {
                             ForEach(Array(list.enumerated()), id: \.element.0) { i, row in
                                 if i > 0 { Hairline(inset: 56) }
                                 HStack(spacing: 12) {
-                                    Image(systemName: row.2.icon).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text2).frame(width: 28)
+                                    Image(systemName: row.2.icon).font(.ui(.subheadline, .semibold)).foregroundStyle(Theme.text2).frame(width: 28)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(row.2.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text1)
-                                        if let s = row.2.sub { Text(s).font(.footnote).foregroundStyle(Theme.text3) }
+                                        Text(row.2.title).font(.ui(.subheadline, .medium)).foregroundStyle(Theme.text1)
+                                        if let s = row.2.sub { Text(s).font(.ui(.footnote)).foregroundStyle(Theme.text3) }
                                     }
                                     Spacer(minLength: 8)
-                                    Text(HomeStore.clock(row.1)).font(.footnote).monospacedDigit().foregroundStyle(Theme.text3)
+                                    Text(HomeStore.clock(row.1)).font(.ui(.footnote)).monospacedDigit().foregroundStyle(Theme.text3)
                                 }
                                 .padding(.horizontal, 16).padding(.vertical, 12)
                             }

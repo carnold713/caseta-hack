@@ -21,8 +21,8 @@ struct ScenesView: View {
                     if home.scenes.isEmpty && home.lutronScenes.isEmpty {
                         VStack(spacing: 12) {
                             Image(systemName: "swatchpalette").font(.system(size: 36)).foregroundStyle(Theme.text4)
-                            Text("No scenes yet").font(.headline).foregroundStyle(Theme.text1)
-                            Text("Set the lights how you like them, then tap +.").font(.subheadline).foregroundStyle(Theme.text3).multilineTextAlignment(.center)
+                            Text("No scenes yet").font(.ui(.headline)).foregroundStyle(Theme.text1)
+                            Text("Set the lights how you like them, then tap +.").font(.ui(.subheadline)).foregroundStyle(Theme.text3).multilineTextAlignment(.center)
                             PillButton(title: "New scene", symbol: "plus", prominent: true) { capturing = true }.frame(maxWidth: 220)
                         }
                         .frame(maxWidth: .infinity).padding(.top, 60)
@@ -39,7 +39,7 @@ struct ScenesView: View {
                                         .contextMenu { Button(pinned ? "Remove from Home" : "Add to Home", systemImage: pinned ? "minus.circle" : "house") { home.togglePin("s:\(s.id)") } }
                                 }
                             }
-                            Text("Edit these in the Lutron app.").font(.footnote).foregroundStyle(Theme.text3).padding(.leading, 4)
+                            Text("Edit these in the Lutron app.").font(.ui(.footnote)).foregroundStyle(Theme.text3).padding(.leading, 4)
                         }
                     }
                 }
@@ -112,14 +112,14 @@ struct SceneTile: View {
                 ZStack(alignment: .bottomLeading) {
                     Theme.nightWell
                     if levels.isEmpty {
-                        Image(systemName: "sparkles").font(.title2).foregroundStyle(.white.opacity(0.7)).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        Image(systemName: "sparkles").font(.ui(.title2)).foregroundStyle(.white.opacity(0.7)).frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         ScenePalette(levels: levels, height: 40, max: 10, poured: poured || showing).padding(.horizontal, 14).padding(.bottom, 12)
                     }
                 }
                 .frame(height: 68)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(.subheadline.weight(.bold)).foregroundStyle(Theme.text1).lineLimit(1)
+                    Text(name).font(.ui(.subheadline, .bold)).foregroundStyle(Theme.text1).lineLimit(1)
                     Text(showing ? "Showing now" : sub).font(.caption.weight(showing ? .semibold : .regular)).foregroundStyle(showing ? stage.accent : Theme.text3)
                 }
                 .padding(.horizontal, 14).padding(.vertical, 10)
@@ -164,26 +164,26 @@ struct CaptureSheet: View {
         let kept = skipOff ? ids.filter { home.isOn($0) } : ids
         let levels: [String: JSON] = Dictionary(uniqueKeysWithValues: kept.compactMap { id in home.sceneLevelNow(id).map { (id, $0) } })
         VStack(alignment: .leading, spacing: 16) {
-            Text("New scene").font(.title2.weight(.bold)).foregroundStyle(Theme.text1)
+            Text("New scene").font(.ui(.title2, .bold)).foregroundStyle(Theme.text1)
             ZStack(alignment: .bottomLeading) {
                 Theme.nightWell
                 ScenePalette(levels: levels, height: 44, max: 14, poured: true).padding(14)
             }
             .frame(height: 74).clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            TextField("Name", text: $name).font(.body.weight(.semibold)).focused($typing).submitLabel(.done)
+            TextField("Name", text: $name).font(.ui(.body, .semibold)).focused($typing).submitLabel(.done)
                 .padding(.horizontal, 16).frame(height: 52).card(20)
             Text("Saves \(Words.count(kept.count, "light")) as \(kept.count == 1 ? "it is" : "they are") now" + (roomId.map { " in \(Words.the(home.roomName($0)))" } ?? ""))
-                .font(.footnote).foregroundStyle(Theme.text3).padding(.leading, 4)
+                .font(.ui(.footnote)).foregroundStyle(Theme.text3).padding(.leading, 4)
             VStack(spacing: 0) {
                 Toggle(isOn: $skipOff) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Leave out lights that are off").font(.subheadline.weight(.medium)).foregroundStyle(Theme.text1)
-                        Text(skipOff ? "Lights that are off are left out." : "Lights that are off are saved as off.").font(.caption).foregroundStyle(Theme.text3)
+                        Text("Leave out lights that are off").font(.ui(.subheadline, .medium)).foregroundStyle(Theme.text1)
+                        Text(skipOff ? "Lights that are off are left out." : "Lights that are off are saved as off.").font(.ui(.caption)).foregroundStyle(Theme.text3)
                     }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 10)
                 Hairline(inset: 16)
-                Toggle(isOn: $onHome) { Text("Add to Home").font(.subheadline.weight(.medium)).foregroundStyle(Theme.text1) }
+                Toggle(isOn: $onHome) { Text("Add to Home").font(.ui(.subheadline, .medium)).foregroundStyle(Theme.text1) }
                     .padding(.horizontal, 16).padding(.vertical, 10)
             }
             .tint(stage.accent).card(22)
@@ -254,18 +254,18 @@ struct SceneEditView: View {
             let pinned = home.isPinned("p:\(p.id)")
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    TextField("Name", text: $name).font(.title3.weight(.bold)).submitLabel(.done).onSubmit { save(p) }
+                    TextField("Name", text: $name).font(.ui(.title3, .bold)).submitLabel(.done).onSubmit { save(p) }
                         .padding(.horizontal, 18).frame(height: 56).card(22)
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 10) {
                             PillButton(title: "Set it now", symbol: "play.fill", prominent: true) { home.runScene(p) }
                             PillButton(title: "Update from now", symbol: "arrow.triangle.2.circlepath") { home.recaptureScene(p.id); Haptics.play("success") }
                         }
-                        Text("Set the scene, adjust the real lights, then update.").font(.footnote).foregroundStyle(Theme.text3).padding(.leading, 4)
+                        Text("Set the scene, adjust the real lights, then update.").font(.ui(.footnote)).foregroundStyle(Theme.text3).padding(.leading, 4)
                     }
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Lights").sectionTitle().accessibilityAddTraits(.isHeader)
-                        if ids.isEmpty { Text("This scene has no lights").font(.subheadline).foregroundStyle(Theme.text3).padding(.leading, 4) }
+                        if ids.isEmpty { Text("This scene has no lights").font(.ui(.subheadline)).foregroundStyle(Theme.text3).padding(.leading, 4) }
                         ForEach(ids, id: \.self) { id in
                             if let d = home.dev(id) { SceneLightSlab(scene: p, device: d, value: p.levels[id] ?? .null) { looking = id } }
                         }
@@ -277,11 +277,11 @@ struct SceneEditView: View {
                                     }
                                 }
                             } label: {
-                                Label("Add a light", systemImage: "plus").font(.subheadline.weight(.semibold)).foregroundStyle(stage.accent)
+                                Label("Add a light", systemImage: "plus").font(.ui(.subheadline, .semibold)).foregroundStyle(stage.accent)
                                     .frame(maxWidth: .infinity, minHeight: 52).background(stage.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                             }
                         }
-                        Text("Changes here don't touch the lights until you set the scene.").font(.footnote).foregroundStyle(Theme.text3).padding(.leading, 4)
+                        Text("Changes here don't touch the lights until you set the scene.").font(.ui(.footnote)).foregroundStyle(Theme.text3).padding(.leading, 4)
                     }
                 }
                 .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 32)
@@ -350,9 +350,9 @@ private struct SceneLightSlab: View {
                  },
                  onTap: { if d.domain == "switch" { home.setSceneLevel(scene.id, device: d.id, level: level > 0 ? 0 : 100) } }) { shown, ink, meta in
                 HStack {
-                    Text(d.name).font(.subheadline.weight(.bold)).foregroundStyle(ink).lineLimit(1)
+                    Text(d.name).font(.ui(.subheadline, .bold)).foregroundStyle(ink).lineLimit(1)
                     Spacer(minLength: 8)
-                    Text(DeviceTile.value(d, shown: shown, on: shown > 0, home: home)).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(meta)
+                    Text(DeviceTile.value(d, shown: shown, on: shown > 0, home: home)).font(.ui(.subheadline, .semibold)).monospacedDigit().foregroundStyle(meta)
                         .contentTransition(.numericText())
                 }
                 .padding(.horizontal, 18)

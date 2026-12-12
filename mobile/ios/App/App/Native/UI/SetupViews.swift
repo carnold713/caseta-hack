@@ -56,7 +56,7 @@ struct RoomsManageView: View {
                     NavigationLink(value: Dest.roomManage(r.id)) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(r.name).foregroundStyle(Theme.text1)
-                            Text(contents(r.id)).font(.footnote).foregroundStyle(Theme.text3)
+                            Text(contents(r.id)).font(.ui(.footnote)).foregroundStyle(Theme.text3)
                         }
                     }
                     .swipeActions { Button("Delete", role: .destructive) { deleting = r }.tint(.red) }
@@ -116,7 +116,7 @@ struct RoomManageView: View {
                         Image(systemName: d.symbol).foregroundStyle(Theme.text2).frame(width: 28)
                         Text(d.name).foregroundStyle(Theme.text1)
                         Spacer()
-                        RoomMoveMenu(deviceId: d.id) { Text("Move").font(.subheadline.weight(.semibold)) }
+                        RoomMoveMenu(deviceId: d.id) { Text("Move").font(.ui(.subheadline, .semibold)) }
                     }
                 }
             } header: { Text("In this room") }
@@ -128,7 +128,7 @@ struct RoomManageView: View {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(d.name).foregroundStyle(Theme.text1)
-                                        Text(home.roomName(home.roomId(of: d))).font(.footnote).foregroundStyle(Theme.text3)
+                                        Text(home.roomName(home.roomId(of: d))).font(.ui(.footnote)).foregroundStyle(Theme.text3)
                                     }
                                     Spacer()
                                     Image(systemName: "arrow.down.left.circle").foregroundStyle(Theme.blue)
@@ -202,7 +202,7 @@ struct DeviceInfoView: View {
                     }
                     LabeledContent("Room") {
                         RoomMoveMenu(deviceId: d.id) {
-                            HStack(spacing: 4) { Text(home.roomName(home.roomId(of: d))); Image(systemName: "chevron.up.chevron.down").font(.caption) }
+                            HStack(spacing: 4) { Text(home.roomName(home.roomId(of: d))); Image(systemName: "chevron.up.chevron.down").font(.ui(.caption)) }
                         }
                     }
                     if let p = home.rawDevices[d.id]?["product"]["name"].string ?? home.rawDevices[d.id]?["model"].string, !p.isEmpty {
@@ -217,10 +217,10 @@ struct DeviceInfoView: View {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(r.title).foregroundStyle(Theme.text1)
-                                        Text(r.sub).font(.footnote).foregroundStyle(Theme.text3)
+                                        Text(r.sub).font(.ui(.footnote)).foregroundStyle(Theme.text3)
                                     }
                                     Spacer()
-                                    if role == r.id { Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Theme.blue) }
+                                    if role == r.id { Image(systemName: "checkmark").font(.ui(.body, .semibold)).foregroundStyle(Theme.blue) }
                                 }
                             }
                         }
@@ -305,7 +305,7 @@ struct LightSetsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(g["name"].string ?? "Set").foregroundStyle(Theme.text1)
                             let n = g["device_ids"].strings.filter { home.dev($0) != nil }.count
-                            Text("\(n) light\(n == 1 ? "" : "s")").font(.footnote).foregroundStyle(Theme.text3)
+                            Text("\(n) light\(n == 1 ? "" : "s")").font(.ui(.footnote)).foregroundStyle(Theme.text3)
                         }
                     }
                 }
@@ -457,7 +457,7 @@ struct WindDownView: View {
                 }
                 Section {
                     Toggle(isOn: Binding(get: { w["nudge"].bool == true }, set: { home.setWindDown("nudge", .bool($0)) })) {
-                        VStack(alignment: .leading, spacing: 2) { Text("Lower lights left alone"); Text("After 20 minutes").font(.footnote).foregroundStyle(Theme.text3) }
+                        VStack(alignment: .leading, spacing: 2) { Text("Lower lights left alone"); Text("After 20 minutes").font(.ui(.footnote)).foregroundStyle(Theme.text3) }
                     }
                     NavigationLink(value: Dest.curve) {
                         LabeledContent("Curve by the hour", value: ad["mode"].string == "points" ? "On" : "Off")
@@ -545,7 +545,7 @@ struct FollowDayView: View {
                 Section {
                     Toggle("Every light that can", isOn: Binding(get: { can.allSatisfy { home.isFollowing($0.id) } }, set: { home.setFollow(can.map(\.id), $0) }))
                     Toggle(isOn: Binding(get: { home.settings["follow_day"]["brightness"].bool == true }, set: { home.setFollowBrightness($0) })) {
-                        VStack(alignment: .leading, spacing: 2) { Text("Dim through the evening"); Text("Using the evening wind-down's levels").font(.footnote).foregroundStyle(Theme.text3) }
+                        VStack(alignment: .leading, spacing: 2) { Text("Dim through the evening"); Text("Using the evening wind-down's levels").font(.ui(.footnote)).foregroundStyle(Theme.text3) }
                     }
                 } footer: { Text("A following light is cool white at midday and warm in the evening. Setting its color by hand pauses it until it is next turned on.") }
                 ForEach(home.rooms) { r in
@@ -602,7 +602,7 @@ struct WhereView: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(c[0].string ?? "").foregroundStyle(Theme.text1)
-                            Text(c[1].string ?? "").font(.footnote).foregroundStyle(Theme.text3)
+                            Text(c[1].string ?? "").font(.ui(.footnote)).foregroundStyle(Theme.text3)
                         }
                     }
                 }
@@ -630,5 +630,70 @@ struct WhereView: View {
             if let l { denied = false; home.setLocation(lat: l.coordinate.latitude, lng: l.coordinate.longitude, name: nil); Haptics.play("success") }
             else { denied = true }
         }
+    }
+}
+
+/// "Move … to": every room as a list to pick from, and a new one
+struct MoveSheet: View {
+    @Environment(HomeStore.self) private var home
+    @Environment(\.stage) private var stage
+    @Environment(\.dismiss) private var dismiss
+    let deviceId: String
+    @State private var naming = false
+    @State private var newName = ""
+
+    var body: some View {
+        let d = home.anyDevice(deviceId)
+        let current = d.map { home.roomId(of: $0) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Move \(d?.name ?? "this light") to").font(.serif(32)).foregroundStyle(Theme.text1).lineLimit(2).padding(.horizontal, 2)
+                VStack(spacing: 0) {
+                    ForEach(Array(home.filingRooms.enumerated()), id: \.element.id) { i, r in
+                        if i > 0 { Hairline(inset: 16) }
+                        Button {
+                            if r.id != current { Haptics.play("success"); home.moveDevice(deviceId, to: r.id) }
+                            dismiss()
+                        } label: {
+                            HStack {
+                                Text(r.name).font(.ui(size: 16, .medium)).foregroundStyle(Theme.text1)
+                                Spacer()
+                                CheckDot(on: r.id == current)
+                            }
+                            .padding(.horizontal, 16).frame(minHeight: 56).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Hairline(inset: 16)
+                    Button { newName = ""; naming = true } label: {
+                        HStack(spacing: 10) { Image(systemName: "plus"); Text("New room") }
+                            .font(.ui(size: 16, .medium)).foregroundStyle(Theme.text1)
+                            .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 56, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .background(Theme.inset, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+            .padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 24)
+        }
+        .houseSheet([.medium, .large], stage: stage)
+        .alert("New room", isPresented: $naming) {
+            TextField("Name", text: $newName)
+            Button("Move there") { let id = home.createRoom(newName); home.moveDevice(deviceId, to: id); dismiss() }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+}
+
+/// A round check: filled black with a tick when chosen, an empty ring when not
+struct CheckDot: View {
+    var on: Bool
+    var body: some View {
+        ZStack {
+            Circle().strokeBorder(Theme.text4, lineWidth: 1.5).opacity(on ? 0 : 1)
+            if on { Circle().fill(Theme.ink); Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white) }
+        }
+        .frame(width: 24, height: 24)
+        .accessibilityHidden(true)
     }
 }

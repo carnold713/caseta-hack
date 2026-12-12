@@ -14,8 +14,7 @@ struct RootView: View {
     var body: some View {
         let stage = self.stage
         ZStack {
-            stage.color.ignoresSafeArea()
-            if stage.glow > 0 { StageGlow(stage: stage).transition(.opacity) }
+            stage.fade.ignoresSafeArea()
             if home.signedIn {
                 Shell()
             } else {
@@ -30,8 +29,9 @@ struct RootView: View {
         .animation(.easeInOut(duration: 0.7), value: home.lull == "night")
         .animation(.easeInOut(duration: home.lull != nil ? 0.7 : 0.4), value: stage)
         .preferredColorScheme(.light)
-        .tint(stage.accent)
-        .onChange(of: stage.ink, initial: true) { _, ink in CasetaHostingController.paleStage = ink != .white }
+        .tint(Theme.ink)
+        .font(.ui(.body))
+        .onChange(of: stage.hero && stage.heroInk == .white || stage.dark, initial: true) { _, light in CasetaHostingController.paleStage = !light }
         .onChange(of: phase) { _, p in if p == .active { home.wake() } }
         .onReceive(NotificationCenter.default.publisher(for: .casetaOpenRoute)) { n in
             if let r = n.object as? String { router.openRoute(r) }
@@ -44,27 +44,55 @@ struct RootView: View {
 }
 
 extension RootView {
-    /// A lit light's own page, and a lit room's, take the colors of the light they show. Everything else is blue,
-    /// and the whole app goes slate when the home cannot be reached.
+    /// A lit light's own page, and a lit room's, take the colors of the light they show and put them in a hero.
+    /// Home takes a wash of whatever is on; Automations a pale blue; everything else a cool gray.
     var stage: Stage {
         guard home.signedIn else { return Stage() }
         let lull = home.lull
         if lull == "night" { return .night }
         if home.conn == .off { return .offline }
-        if let last = (router.paths[router.section] ?? []).last {
-            if case .light(let id) = last, home.dev(id)?.isLamp == true {
-                if lull == "d:\(id)" { return .night }
-                if home.isOn(id) { return Stage(light: home.tint(id), level: home.level(id)) }
+        let path = router.paths[router.section] ?? []
+        // on the opened Duo the right half shows a room even with nothing pushed
+        let last = path.last ?? (router.book && router.section == .home ? router.bookRoom(home).map { Dest.room($0) } : nil)
+        if let last {
+            if case .light(let id) = last, let d = home.dev(id) {
+                if d.isLamp {
+                    if lull == "d:\(id)" { return .night }
+                    if home.isOn(id) { return Stage(light: home.tint(id), level: home.level(id), hero: true) }
+                    return Stage.unlit
+                }
+                if d.domain == "fan" || d.domain == "cover" { return Stage(light: Theme.blue, level: 100, hero: true) }
+                return Stage.unlit
             }
             if case .room(let id) = last {
                 if lull == id || lull == "house" { return .night }
-                let ids = home.roomLights(id).map(\.id)
-                if ids.contains(where: home.isOn) { return Stage(light: home.tint(of: ids), level: home.roomLevel(id)) }
+                let lit = home.roomLights(id).filter { home.isOn($0.id) }
+                if !lit.isEmpty {
+                    return Stage(light: home.tint(of: lit.map(\.id)), level: home.roomLevel(id), colors: Self.distinct(lit.map { home.tint($0.id) }), hero: true)
+                }
+                return Stage.unlit
             }
+            if case .scene = last { return Stage(light: Color(hex: 0xFF8C36), hero: true) }
+            if router.section == .automations { return Stage(wash: Color(hex: 0xDCE6FB)) }
             return Stage()
         }
-        if router.section == .home, lull == "house" { return .night }
-        return Stage()
+        switch router.section {
+        case .home:
+            if lull == "house" { return .night }
+            let lit = home.litLights
+            return lit.isEmpty ? Stage() : Stage(light: home.tint(of: lit.map(\.id)), level: home.houseLevel)
+        case .scenes:
+            let lit = home.litLights
+            return lit.isEmpty ? Stage() : Stage(light: home.tint(of: lit.map(\.id)), level: home.houseLevel)
+        case .automations: return Stage(wash: Color(hex: 0xDCE6FB))
+        }
+    }
+
+    /// The colors of a room's lit lights, with near twins dropped, for its mesh
+    static func distinct(_ cs: [Color]) -> [Color] {
+        var out: [Color] = []
+        for c in cs where !out.contains(where: { o in let a = o.rgb, b = c.rgb; return abs(a.r - b.r) + abs(a.g - b.g) + abs(a.b - b.b) < 0.18 }) { out.append(c) }
+        return out
     }
 }
 
@@ -72,9 +100,17 @@ extension Stage {
     /// The home is not answering: the color drains out of the page
     static let offline: Stage = {
         var s = Stage()
-        s.color = Color(hex: 0x5B6B8C)
-        s.accent = Color(hex: 0x44516E)
-        s.soft = Color(hex: 0xE3E7EF)
+        s.sheet = Color(hex: 0xE4E4E6)
+        s.color = Color(hex: 0x8A8780)
+        return s
+    }()
+    /// A room or lamp that is off: its hero goes a quiet warm gray
+    static let unlit: Stage = {
+        var s = Stage()
+        s.color = Color(hex: 0xD9D5CF)
+        s.sheet = Color(hex: 0xF1EFEC)
+        s.heroInk = Theme.text1
+        s.hero = true
         return s
     }()
 }
@@ -128,6 +164,7 @@ struct SectionTabs<Content: View>: View {
                 }
             }
         }
+        .environment(\.symbolVariants, .none)
     }
 }
 
@@ -148,13 +185,17 @@ struct SectionStack: View {
 }
 
 struct SectionRoot: View {
+    @Environment(\.stage) private var stage
     let section: AppSection
     var body: some View {
-        switch section {
-        case .home: HomeView()
-        case .scenes: ScenesView()
-        case .automations: AutomationsView()
+        Group {
+            switch section {
+            case .home: HomeView()
+            case .scenes: ScenesView()
+            case .automations: AutomationsView()
+            }
         }
+        .background(stage.fade.ignoresSafeArea())
     }
 }
 
@@ -214,11 +255,7 @@ struct NowBar: View {
         if home.conn == .off { return .offline }
         if home.conn == .reconnecting { return .reconnecting }
         if router.undoUntil != nil { return .undo }
-        guard home.ready else { return nil }
-        // setting the house up is not the moment to be told what is on
-        if let top = router.paths[router.section]?.last, top.isSetup { return nil }
-        if let t = home.runningTimers.first { return .timer(t.key, home.timerSubject(t.key), t.ends) }
-        if !home.litLights.isEmpty { return .on(home.nowLine) }
+        // what is on is said on Home, under its title; this bar only speaks up when something needs a hand
         return nil
     }
 
@@ -232,34 +269,34 @@ struct NowBar: View {
                         Circle().fill(Theme.amber).frame(width: 9, height: 9)
                         Text("Can't reach your home").lineLimit(1)
                         Spacer(minLength: 6)
-                        Button("Try again") { Haptics.play("light"); home.connect() }.font(.subheadline.weight(.bold)).foregroundStyle(stage.accent)
+                        Button("Try again") { Haptics.play("light"); home.connect() }.font(.ui(.subheadline, .bold)).foregroundStyle(stage.accent)
                     case .reconnecting:
                         ProgressView().controlSize(.small)
                         Text("Reconnecting…")
                         Spacer(minLength: 6)
                     case .undo:
-                        Image(systemName: "moon.fill").font(.footnote.weight(.bold)).foregroundStyle(Theme.text3)
+                        Image(systemName: "moon.fill").font(.ui(.footnote, .bold)).foregroundStyle(Theme.text3)
                         Text("Everything is off")
                         Spacer(minLength: 6)
                         Button("Undo") {
                             Haptics.play("medium"); router.disarmUndo()
                             home.turn(["type": "restore", "target": "h:all"])
                         }
-                        .font(.subheadline.weight(.bold)).foregroundStyle(stage.accent)
+                        .font(.ui(.subheadline, .bold)).foregroundStyle(stage.accent)
                     case .timer(_, let name, let ends):
-                        Image(systemName: "timer").font(.footnote.weight(.bold)).foregroundStyle(stage.accent)
+                        Image(systemName: "timer").font(.ui(.footnote, .bold)).foregroundStyle(stage.accent)
                         (Text("\(name) off in ") + Text(timerInterval: Date()...max(Date(), ends), countsDown: true)).monospacedDigit().lineLimit(1)
                         Spacer(minLength: 6)
-                        Image(systemName: "chevron.up").font(.caption.weight(.bold)).foregroundStyle(Theme.text3)
+                        Image(systemName: "chevron.up").font(.ui(.caption, .bold)).foregroundStyle(Theme.text3)
                     case .on(let line):
                         Circle().fill(home.tint(of: home.litLights.map(\.id))).frame(width: 12, height: 12)
                             .overlay(Circle().strokeBorder(Color.black.opacity(0.08), lineWidth: 1))
                         Text(line).lineLimit(1).contentTransition(.numericText())
                         Spacer(minLength: 6)
-                        Image(systemName: "chevron.up").font(.caption.weight(.bold)).foregroundStyle(Theme.text3)
+                        Image(systemName: "chevron.up").font(.ui(.caption, .bold)).foregroundStyle(Theme.text3)
                     }
                 }
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text1)
+                .font(.ui(.subheadline, .semibold)).foregroundStyle(Theme.text1)
                 .padding(.horizontal, 18).frame(height: 48)
                 .contentShape(Capsule())
                 .onTapGesture { if say != .offline && say != .reconnecting { Haptics.play("light"); router.whatsOn = true } }
@@ -290,23 +327,23 @@ struct WhatsOnSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 Text(lit.isEmpty ? "Everything is off" : Words.count(lit.count, "light") + " on")
-                    .font(.title2.weight(.bold)).foregroundStyle(Theme.text1).contentTransition(.numericText())
+                    .font(.ui(.title2, .bold)).foregroundStyle(Theme.text1).contentTransition(.numericText())
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if !timers.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Timers").sectionTitle()
                         ForEach(timers, id: \.key) { t in
                             HStack(spacing: 12) {
-                                Image(systemName: "timer").font(.body.weight(.semibold)).foregroundStyle(stage.accent)
+                                Image(systemName: "timer").font(.ui(.body, .semibold)).foregroundStyle(stage.accent)
                                     .frame(width: 40, height: 40).background(stage.accent.opacity(0.12), in: Circle())
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text(home.timerSubject(t.key)).font(.body.weight(.semibold)).foregroundStyle(Theme.text1).lineLimit(1)
-                                    (Text("Off in ") + Text(timerInterval: Date()...max(Date(), t.ends), countsDown: true)).font(.footnote).monospacedDigit().foregroundStyle(Theme.text3)
+                                    Text(home.timerSubject(t.key)).font(.ui(.body, .semibold)).foregroundStyle(Theme.text1).lineLimit(1)
+                                    (Text("Off in ") + Text(timerInterval: Date()...max(Date(), t.ends), countsDown: true)).font(.ui(.footnote)).monospacedDigit().foregroundStyle(Theme.text3)
                                 }
                                 Spacer(minLength: 4)
                                 Button("+15 min") { home.startTimer(t.key, minutes: max(1, Int(t.ends.timeIntervalSinceNow / 60) + 15)) }
-                                    .font(.footnote.weight(.bold)).foregroundStyle(stage.accent).padding(.horizontal, 12).frame(height: 36).background(stage.accent.opacity(0.12), in: Capsule())
-                                Button { home.cancelTimer(t.key) } label: { Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(Theme.text2).frame(width: 36, height: 36).background(Theme.inset, in: Circle()) }
+                                    .font(.ui(.footnote, .bold)).foregroundStyle(stage.accent).padding(.horizontal, 12).frame(height: 36).background(stage.accent.opacity(0.12), in: Capsule())
+                                Button { home.cancelTimer(t.key) } label: { Image(systemName: "xmark").font(.ui(.footnote, .bold)).foregroundStyle(Theme.text2).frame(width: 36, height: 36).background(Theme.inset, in: Circle()) }
                                     .accessibilityLabel("Cancel timer")
                             }
                             .buttonStyle(Pressable())
@@ -329,15 +366,15 @@ struct WhatsOnSheet: View {
                             }
                             .buttonStyle(.plain)
                             Spacer()
-                            Button("Turn off") { home.roomPower(r.id, on: false) }.font(.subheadline.weight(.semibold)).foregroundStyle(stage.accent)
+                            Button("Turn off") { home.roomPower(r.id, on: false) }.font(.ui(.subheadline, .semibold)).foregroundStyle(stage.accent)
                         }
                         ForEach(home.roomLights(r.id).filter { home.isOn($0.id) }) { d in
                             Slab(value: d.isDimmer ? home.level(d.id) : 100, tint: home.tint(d.id), height: 56, radius: 20, draggable: d.isDimmer,
                                  onChange: { home.setLevel(d.id, $0) }, onTap: { home.toggleLight(d.id) }) { shown, ink, meta in
                                 HStack {
-                                    Text(d.name).font(.subheadline.weight(.bold)).foregroundStyle(ink).lineLimit(1)
+                                    Text(d.name).font(.ui(.subheadline, .bold)).foregroundStyle(ink).lineLimit(1)
                                     Spacer(minLength: 8)
-                                    Text(d.isDimmer ? "\(shown)%" : "On").font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(meta).contentTransition(.numericText())
+                                    Text(d.isDimmer ? "\(shown)%" : "On").font(.ui(.subheadline, .semibold)).monospacedDigit().foregroundStyle(meta).contentTransition(.numericText())
                                 }
                                 .padding(.horizontal, 18)
                             }
@@ -389,12 +426,12 @@ struct HoldButton: View {
         let ink: Color = dark ? .white : Theme.text1
         let shape = RoundedRectangle(cornerRadius: height > 56 ? 26 : height / 2, style: .continuous)
         HStack(spacing: 10) {
-            if let symbol { Image(systemName: symbol).font(.subheadline.weight(.semibold)).scaleEffect(holding ? 1.15 : 1) }
+            if let symbol { Image(systemName: symbol).font(.ui(.subheadline, .semibold)).scaleEffect(holding ? 1.15 : 1) }
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(caption == nil ? .subheadline.weight(.semibold) : .body.weight(.bold)).lineLimit(1)
-                if caption != nil { Text(holding ? "Keep holding" : (caption ?? "")).font(.footnote).opacity(0.7) }
+                if caption != nil { Text(holding ? "Keep holding" : (caption ?? "")).font(.ui(.footnote)).opacity(0.7) }
             }
-            if caption != nil { Spacer(minLength: 0) } else if holding { Text("Keep holding").font(.footnote).opacity(0.7).lineLimit(1).minimumScaleFactor(0.7) }
+            if caption != nil { Spacer(minLength: 0) } else if holding { Text("Keep holding").font(.ui(.footnote)).opacity(0.7).lineLimit(1).minimumScaleFactor(0.7) }
         }
         .foregroundStyle(ink)
         .padding(.horizontal, caption == nil ? 14 : 20)
@@ -544,12 +581,12 @@ struct StageDisplay: View {
 
     private func big(_ title: String, value: String, line: String?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.title2.weight(.semibold)).foregroundStyle(stage.ink.opacity(0.8)).lineLimit(1)
+            Text(title).font(.ui(.title2, .semibold)).foregroundStyle(stage.ink.opacity(0.8)).lineLimit(1)
             if !value.isEmpty {
-                Text(value).font(.system(size: 76, weight: .bold, design: .rounded)).foregroundStyle(stage.ink).monospacedDigit()
+                Text(value).font(.serif(76)).foregroundStyle(stage.ink).monospacedDigit()
                     .contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.4)
             }
-            if let line, !line.isEmpty { Text(line).font(.title3.weight(.medium)).foregroundStyle(stage.ink.opacity(0.8)).lineLimit(2) }
+            if let line, !line.isEmpty { Text(line).font(.ui(.title3, .medium)).foregroundStyle(stage.ink.opacity(0.8)).lineLimit(2) }
         }
         .padding(.horizontal, 36).padding(.vertical, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -570,13 +607,13 @@ struct HouseDisplay: View {
                 VStack(alignment: .leading, spacing: 6) {
                     TimelineView(.everyMinute) { ctx in
                         Text(ctx.date.formatted(date: .omitted, time: .shortened))
-                            .font(.system(size: 64, weight: .bold, design: .rounded)).foregroundStyle(stage.ink).minimumScaleFactor(0.5).lineLimit(1)
+                            .font(.serif(64)).foregroundStyle(stage.ink).minimumScaleFactor(0.5).lineLimit(1)
                     }
-                    Text(home.homeName).font(.title3.weight(.semibold)).foregroundStyle(stage.ink)
-                    Text(home.homeSummary).font(.title3.weight(.medium)).foregroundStyle(stage.ink.opacity(0.8)).contentTransition(.numericText())
+                    Text(home.homeName).font(.ui(.title3, .semibold)).foregroundStyle(stage.ink)
+                    Text(home.homeSummary).font(.ui(.title3, .medium)).foregroundStyle(stage.ink.opacity(0.8)).contentTransition(.numericText())
                     ForEach(home.runningTimers.prefix(2), id: \.key) { t in
                         (Text("\(home.timerSubject(t.key)) off in ") + Text(timerInterval: Date()...max(Date(), t.ends), countsDown: true)).monospacedDigit()
-                            .font(.subheadline.weight(.medium)).foregroundStyle(stage.ink.opacity(0.8))
+                            .font(.ui(.subheadline, .medium)).foregroundStyle(stage.ink.opacity(0.8))
                     }
                 }
                 if g.size.width >= 520 { Spacer(minLength: 0) }
@@ -595,7 +632,7 @@ struct HouseDisplay: View {
                                 .frame(width: 34)
                                 .background(stage.ink.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                Text(r.name).font(.caption2.weight(.medium)).foregroundStyle(stage.ink.opacity(0.8)).lineLimit(1).frame(width: 52)
+                                Text(r.name).font(.ui(.caption2, .medium)).foregroundStyle(stage.ink.opacity(0.8)).lineLimit(1).frame(width: 52)
                             }
                         }
                         .buttonStyle(.plain)
@@ -617,7 +654,7 @@ struct ErrorBanner: View {
     var body: some View {
         if let e = home.lastError {
             Text(e)
-                .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                .font(.ui(.subheadline, .semibold)).foregroundStyle(.white)
                 .padding(.horizontal, 16).padding(.vertical, 12)
                 .background(Theme.red, in: Capsule())
                 .padding(.top, 8).padding(.horizontal, 16)
