@@ -60,16 +60,86 @@ extension EnvironmentValues {
     @Entry var heroInset: CGFloat = 0
     /// Half open like a laptop, the top half is the hero, so the page below leaves its own out
     @Entry var heroHidden = false
+    /// On an iPhone (and the Duo's cover) one canopy behind every page draws the hero; pages only say how tall it is
+    @Entry var canopy: Canopy? = nil
+    /// Which page this is, so the canopy follows the one in front
+    @Entry var canopyKey = ""
+}
+
+/// The one colored top of the app. Pages report where their hero ends; the canopy, drawn once behind the tabs and
+/// every page, takes that height and the page's colors, so moving from page to page reshapes and recolors the same
+/// surface instead of sliding a new one in.
+@Observable final class Canopy {
+    private(set) var heights: [String: CGFloat] = [:]
+    func report(_ key: String, _ y: CGFloat) {
+        guard !key.isEmpty, abs((heights[key] ?? -1) - y) > 0.5 else { return }
+        heights[key] = y
+    }
+}
+
+/// The canopy itself: the page's fade, and over it the hero, from the top of the screen down to where the page in
+/// front says its hero ends. It never scrolls away; scrolled, it gathers into a slim colored bar under the title.
+struct CanopyLayer: View {
+    @Environment(\.stage) private var stage
+    @Environment(Router.self) private var router
+    let canopy: Canopy
+    @State private var morphing = false
+
+    static func key(_ router: Router) -> String {
+        (router.paths[router.section] ?? []).last.map { "\($0)" } ?? "root:\(router.section)"
+    }
+
+    var body: some View {
+        let key = Self.key(router)
+        let reported = stage.hero ? (canopy.heights[key] ?? 0) : 0
+        GeometryReader { g in
+            let floor = g.safeAreaInsets.top + 56
+            let h = reported > 0 ? max(floor, reported) : 0
+            let r = min(40, h * 0.3)
+            ZStack(alignment: .top) {
+                stage.fade
+                HeroBackground(stage: stage)
+                    .frame(height: max(h, 1))
+                    .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: r, bottomTrailingRadius: r, style: .continuous))
+                    .shadow(color: stage.color.heroDeep.opacity(stage.color == Stage.unlit.color ? 0 : 0.18), radius: 20, y: 10)
+                    .opacity(h > 0 ? 1 : 0)
+            }
+            .animation(morphing ? .spring(response: 0.5, dampingFraction: 0.86) : nil, value: h)
+            .ignoresSafeArea()
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .onChange(of: key) {
+            morphing = true
+            Task { try? await Task.sleep(for: .seconds(0.7)); morphing = false }
+        }
+    }
 }
 
 private struct OnHero: ViewModifier {
     @Environment(\.heroTop) private var top
     @Environment(\.heroInset) private var inset
     @Environment(\.heroHidden) private var hidden
+    @Environment(\.canopy) private var canopy
+    @Environment(\.canopyKey) private var key
     let stage: Stage
     let radius: CGFloat
+    @State private var fade: Double = 1
+    @State private var rest: CGFloat = -.infinity
     @ViewBuilder func body(content: Content) -> some View {
-        if hidden { Color.clear.frame(height: top + 4) } else { hero(content) }
+        if hidden { Color.clear.frame(height: top + 4) }
+        else if let canopy, inset == 0 {
+            // the canopy draws the color; the page only says where it ends, scrolled or not
+            content.padding(.top, top)
+                .opacity(fade)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { f in
+                    canopy.report(key, f.maxY)
+                    // scrolled up, the hero's controls fade as the canopy gathers under the title
+                    rest = max(rest, f.minY)
+                    fade = min(1, max(0, 1 - (rest - f.minY) / 90))
+                }
+        }
+        else { hero(content) }
     }
     private func hero(_ content: Content) -> some View {
         let shape = UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius, style: .continuous)
@@ -248,6 +318,7 @@ extension View {
 }
 private struct HeroPage: ViewModifier {
     @Environment(\.stage) private var stage
+    @Environment(\.canopy) private var canopy
     let title: String
     let sub: String?
     @State private var top: CGFloat = 0
@@ -255,7 +326,7 @@ private struct HeroPage: ViewModifier {
         content
             .environment(\.heroTop, top)
             .scrollContentBackground(.hidden)
-            .background(stage.fade.ignoresSafeArea())
+            .background { if canopy == nil { stage.fade.ignoresSafeArea() } }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .principal) { BarTitle(title: title, sub: sub) } }

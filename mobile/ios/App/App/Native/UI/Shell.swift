@@ -122,6 +122,7 @@ struct Shell: View {
     @Environment(Router.self) private var router
     @Environment(Posture.self) private var posture
     @Environment(\.stage) private var stage
+    @State private var canopy = Canopy()
 
     var body: some View {
         @Bindable var router = router
@@ -131,7 +132,11 @@ struct Shell: View {
             ZStack(alignment: .top) {
                 if laptop { SectionTabs { LaptopLayout(section: $0) } }
                 else if book { SectionTabs { BookLayout(section: $0) } }
-                else { SectionTabs { SectionStack(section: $0) } }
+                else {
+                    // one canopy behind the tabs and every page: it reshapes and recolors as you move, instead of
+                    // each page bringing a top of its own
+                    SectionTabs { SectionStack(section: $0) }.environment(\.canopy, canopy)
+                }
                 ErrorBanner()
             }
             .onChange(of: book, initial: true) { _, b in router.book = b; if !b { router.touchDepth = nil } }
@@ -171,6 +176,7 @@ struct SectionTabs<Content: View>: View {
 /// One tab with its own stack of pages, and the bar of what is on resting above the tab bar
 struct SectionStack: View {
     @Environment(Router.self) private var router
+    @Environment(\.canopy) private var canopy
     let section: AppSection
     /// with no tab bar below it, the bar takes a strip of its own under the page instead of floating over it
     var docked = false
@@ -180,12 +186,18 @@ struct SectionStack: View {
                 .navigationDestination(for: Dest.self) { DestView(dest: $0) }
         }
         if docked { VStack(spacing: 0) { stack; DockedNowBar() } }
-        else { stack.safeAreaInset(edge: .bottom, spacing: 0) { NowBar() } }
+        else {
+            ZStack {
+                if let canopy { CanopyLayer(canopy: canopy) }
+                stack.safeAreaInset(edge: .bottom, spacing: 0) { NowBar() }
+            }
+        }
     }
 }
 
 struct SectionRoot: View {
     @Environment(\.stage) private var stage
+    @Environment(\.canopy) private var canopy
     let section: AppSection
     var body: some View {
         Group {
@@ -195,13 +207,21 @@ struct SectionRoot: View {
             case .automations: AutomationsView()
             }
         }
-        .background(stage.fade.ignoresSafeArea())
+        .environment(\.canopyKey, "root:\(section)")
+        .background { if canopy == nil { stage.fade.ignoresSafeArea() } }
+        .containerBackground(canopy == nil ? AnyShapeStyle(stage.fade) : AnyShapeStyle(Color.clear), for: .navigation)
     }
 }
 
 struct DestView: View {
+    @Environment(\.canopy) private var canopy
     let dest: Dest
     var body: some View {
+        page
+            .environment(\.canopyKey, "\(dest)")
+            .containerBackground(canopy == nil ? AnyShapeStyle(.clear) : AnyShapeStyle(Color.clear), for: .navigation)
+    }
+    @ViewBuilder private var page: some View {
         switch dest {
         case .room(let id): RoomView(roomId: id)
         case .light(let id): LightView(deviceId: id)

@@ -203,11 +203,12 @@ private struct SheetBody: ViewModifier {
 /// A page opened from another, on the fade, its title small in the bar
 private struct PushedSheet: ViewModifier {
     @Environment(\.stage) private var stage
+    @Environment(\.canopy) private var canopy
     let title: String
     func body(content: Content) -> some View {
         content
             .scrollContentBackground(.hidden)
-            .background(stage.fade.ignoresSafeArea())
+            .background { if canopy == nil { stage.fade.ignoresSafeArea() } }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
