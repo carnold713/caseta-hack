@@ -56,15 +56,24 @@ extension View {
 extension EnvironmentValues {
     /// how far down a hero page's content starts: the status bar and the bar's height
     @Entry var heroTop: CGFloat = 0
+    /// On the opened Duo the hero hangs as a card inside its half, clear of the fold and the side bar
+    @Entry var heroInset: CGFloat = 0
+    /// Half open like a laptop, the top half is the hero, so the page below leaves its own out
+    @Entry var heroHidden = false
 }
 
 private struct OnHero: ViewModifier {
     @Environment(\.heroTop) private var top
+    @Environment(\.heroInset) private var inset
+    @Environment(\.heroHidden) private var hidden
     let stage: Stage
     let radius: CGFloat
-    func body(content: Content) -> some View {
+    @ViewBuilder func body(content: Content) -> some View {
+        if hidden { Color.clear.frame(height: top + 4) } else { hero(content) }
+    }
+    private func hero(_ content: Content) -> some View {
         let shape = UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius, style: .continuous)
-        content.padding(.top, top).background {
+        return content.padding(.top, top).padding(.horizontal, inset).background {
             VStack(spacing: 0) {
                 HeroBackground.top(stage).frame(height: 600)
                 HeroBackground(stage: stage)
@@ -72,6 +81,7 @@ private struct OnHero: ViewModifier {
             .padding(.top, -600)
             .clipShape(shape)
             .shadow(color: stage.color.heroDeep.opacity(stage.color == Stage.unlit.color ? 0 : 0.18), radius: 20, y: 10)
+            .padding(.horizontal, inset)
         }
     }
 }

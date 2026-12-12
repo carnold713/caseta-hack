@@ -480,12 +480,13 @@ struct BookLayout: View {
         GeometryReader { g in
             let fold = posture.verticalFold
             let x0 = g.frame(in: .global).minX
-            let left = fold.map { max(280, $0.minX - x0) } ?? g.size.width / 2
+            // with no fold reported, the hinge is still the middle of the whole screen, not of what the side bar leaves
+            let left = fold.map { max(280, $0.minX - x0) } ?? (g.size.width + g.safeAreaInsets.leading + g.safeAreaInsets.trailing) / 2 - g.safeAreaInsets.leading
             let gap = fold.map(\.width) ?? 0
             HStack(spacing: 0) {
                 page(path.count >= 2 ? path[path.count - 2] : nil, depth: max(0, path.count - 1), back: false)
                     .frame(width: left)
-                stage.color.frame(width: gap).ignoresSafeArea()
+                Color.clear.frame(width: gap)
                 Group {
                     if let d = path.last { page(d, depth: path.count, back: true) }
                     else { StageDisplay(section: section).frame(maxWidth: .infinity, maxHeight: .infinity).background(stage.color.ignoresSafeArea()) }
@@ -515,6 +516,9 @@ struct BookLayout: View {
                     SectionRoot(section: section)
                 }
             }
+            // the side bar's inset belongs to the right page; the left page is nowhere near it, so it pads evenly
+            .ignoresSafeArea(.container, edges: back ? [] : .trailing)
+            .environment(\.heroInset, 12)
             // the left page carries the bar of what is on, in a strip of its own under the page
             .safeAreaInset(edge: .bottom, spacing: 0) { if !back { DockedNowBar() } }
             .navigationDestination(for: Dest.self) { _ in EmptyView() }
@@ -539,8 +543,10 @@ struct LaptopLayout: View {
             let gap = fold.map(\.height) ?? 0
             VStack(spacing: 0) {
                 StageDisplay(section: section).frame(height: top)
-                stage.color.frame(height: gap)
+                Color.clear.frame(height: gap)
                 SectionStack(section: section, docked: true).frame(maxHeight: .infinity)
+                    .environment(\.heroHidden, true)
+                    .environment(\.stage, { var s = stage; s.hero = false; return s }())
             }
         }
     }
@@ -560,11 +566,13 @@ struct StageDisplay: View {
             switch (section, last) {
             case (_, .light(let id)?):
                 if let d = home.dev(id) {
-                    big(d.name, value: DeviceTile.value(d, shown: home.level(id), on: home.isOn(id), home: home),
-                        line: d.hasLooks ? home.lookText(home.look(id), now: false) : home.roomName(home.roomId(of: d)))
+                    LaptopHero(ids: [id], roomKey: nil, title: d.name, sub: home.roomName(home.roomId(of: d)),
+                               line: d.hasLooks ? home.lookText(home.look(id), now: false) : nil,
+                               dims: d.domain == "light")
                 }
             case (_, .room(let id)?):
-                big(home.roomName(id), value: home.roomOnCount(id) > 0 ? "\(home.roomLevel(id))%" : "Off", line: home.roomSummary(id))
+                LaptopHero(ids: home.roomLights(id).map(\.id), roomKey: id, title: home.roomName(id),
+                           sub: "\(home.roomOnCount(id)) of \(home.roomLights(id).count) on", line: nil, dims: true)
             case (.scenes, _):
                 let showing = home.scenes.first { home.levelsMatch($0.levels) }
                 big(showing == nil ? "No scene showing" : "Showing now", value: showing.map { home.sceneShortName($0) } ?? "", line: showing == nil ? "Pick a scene" : nil)
@@ -576,19 +584,34 @@ struct StageDisplay: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(stage.color)
+        .environment(\.stage, inkStage)
+        .background {
+            // a lit page hangs its hero as a card in the top half, clear of the edges and the fold; the rest sit on their wash
+            if stage.hero {
+                HeroBackground(stage: stage)
+                    .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 32, bottomTrailingRadius: 32, style: .continuous))
+                    .padding(.horizontal, 12).padding(.bottom, 12)
+                    .ignoresSafeArea(edges: .top)
+            } else {
+                stage.fade.ignoresSafeArea()
+            }
+        }
     }
+
+    /// Text on the display: white on a lit hero, the page's dark ink on a wash
+    private var inkStage: Stage { var s = stage; s.ink = stage.hero ? stage.heroInk : Theme.text1; return s }
 
     private func big(_ title: String, value: String, line: String?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.ui(.title2, .semibold)).foregroundStyle(stage.ink.opacity(0.8)).lineLimit(1)
+            let ink = stage.hero ? stage.heroInk : Theme.text1
+            Text(title).font(.ui(size: 15, .medium)).foregroundStyle(ink.opacity(0.85)).lineLimit(1)
             if !value.isEmpty {
-                Text(value).font(.serif(76)).foregroundStyle(stage.ink).monospacedDigit()
+                Text(value).font(.serif(120)).foregroundStyle(ink).monospacedDigit()
                     .contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.4)
             }
-            if let line, !line.isEmpty { Text(line).font(.ui(.title3, .medium)).foregroundStyle(stage.ink.opacity(0.8)).lineLimit(2) }
+            if let line, !line.isEmpty { Text(line).font(.ui(size: 15, .medium)).foregroundStyle(ink.opacity(0.85)).lineLimit(2) }
         }
-        .padding(.horizontal, 36).padding(.vertical, 24)
+        .padding(.horizontal, 44).padding(.vertical, 28)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .animation(.snappy, value: value)
     }
@@ -662,5 +685,53 @@ struct ErrorBanner: View {
                 .task(id: e) { try? await Task.sleep(for: .seconds(4)); withAnimation { home.clearError() } }
                 .onTapGesture { withAnimation { home.clearError() } }
         }
+    }
+}
+
+/// The top half of a half-open Duo: the page's hero, big enough to read from across the room, and still the place to
+/// turn the light on or off and drag it brighter or dimmer.
+struct LaptopHero: View {
+    @Environment(\.stage) private var stage
+    @Environment(HomeStore.self) private var home
+    let ids: [String]
+    let roomKey: String?
+    let title: String
+    let sub: String
+    let line: String?
+    let dims: Bool
+    @State private var live: Int?
+    @State private var start: [String: Int] = [:]
+
+    var body: some View {
+        let on = ids.contains { home.isOn($0) }
+        let level = roomKey.map { home.roomLevel($0) } ?? ids.first.map { home.level($0) } ?? 0
+        let ink = stage.hero ? stage.heroInk : Theme.text1
+        HStack(alignment: .center, spacing: 20) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).font(.ui(size: 17, .semibold)).foregroundStyle(ink)
+                Text(sub).font(.ui(size: 14, .medium)).foregroundStyle(ink.opacity(0.85))
+                Spacer(minLength: 0)
+                if on { HeroNumber(value: live ?? level, size: 150) } else { Text("Off").font(.serif(120)).foregroundStyle(ink) }
+                HStack(spacing: 12) {
+                    HeroPower(on: on, size: 60) { if let r = roomKey { home.toggleRoom(r) } else if let id = ids.first { home.toggleLight(id) } }
+                    if let line { Text(line).font(.ui(size: 15, .medium)).foregroundStyle(ink.opacity(0.9)).lineLimit(2) }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if dims {
+                HeroLevel(value: on ? level : 0, live: $live,
+                          onBegin: {
+                              let lit = ids.filter { home.isOn($0) }
+                              start = Dictionary(uniqueKeysWithValues: (lit.isEmpty ? ids : lit).map { ($0, home.level($0)) })
+                          },
+                          onChange: { v in
+                              if let r = roomKey { home.setLevels(key: "a:\(r)", start: start, to: v) }
+                              else if let id = ids.first { home.setLevel(id, v) }
+                          })
+                    .frame(width: 72)
+                    .padding(.vertical, 8)
+            }
+        }
+        .padding(.horizontal, 40).padding(.top, 56).padding(.bottom, 40)
     }
 }
