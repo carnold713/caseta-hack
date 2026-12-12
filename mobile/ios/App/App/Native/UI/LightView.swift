@@ -73,6 +73,9 @@ struct LightView: View {
                 .environment(\.stage, stage)
             }
             .sheet(isPresented: $moving) { MoveSheet(deviceId: d.id).environment(\.stage, stage) }
+            #if DEBUG
+            .task { if ProcessInfo.processInfo.environment["CASETA_SHEET"] == "look" { try? await Task.sleep(for: .seconds(1)); sheet = .look } }
+            #endif
             .alert("Rename", isPresented: $renaming) {
                 TextField("Name", text: $newName)
                 Button("Save") { home.renameDevice(d.id, newName) }

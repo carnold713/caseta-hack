@@ -5,7 +5,7 @@ import SwiftUI
 /// They are spaced in mireds, so equal distances look like equal steps and the warm end gets room.
 enum Whites {
     static let kMin = 1900.0, kMax = 6500.0
-    static let named: [(name: String, kelvin: Int)] = [("Candle", 2200), ("Warm", 2700), ("Neutral", 4000), ("Cool", 5000), ("Daylight", 6500)]
+    static let named: [(name: String, kelvin: Int)] = [("Candle", 2200), ("Warm", 2700), ("Soft", 3000), ("Neutral", 4000), ("Cool", 5000), ("Daylight", 6500)]
     static func kelvin(at pos: Double) -> Int {
         let p = max(0, min(1, pos)), a = 1e6 / kMin, b = 1e6 / kMax
         return Int((1e6 / (a - p * (a - b)) / 50).rounded()) * 50

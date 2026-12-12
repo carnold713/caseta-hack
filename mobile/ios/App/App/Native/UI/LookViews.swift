@@ -131,8 +131,12 @@ struct LookSheet: View {
             if roomId == nil, let d = ds.first, look != .plain {
                 let mates = home.roomLights(home.roomId(of: d)).filter { $0.id != d.id && $0.hasLooks }.map(\.id)
                 if !mates.isEmpty {
-                    Button("Apply to the room") { Haptics.play("success"); home.apply(look, to: mates) }
-                        .font(.ui(.subheadline, .semibold)).padding(.vertical, 10)
+                    Button { Haptics.play("success"); home.apply(look, to: mates) } label: {
+                        Text("Apply to the room").font(.ui(size: 15, .medium)).foregroundStyle(Theme.text1)
+                            .frame(maxWidth: .infinity, minHeight: 52).background(Theme.inset, in: Capsule())
+                    }
+                    .buttonStyle(Pressable())
+                    .padding(.horizontal, 20).padding(.vertical, 8).background(Color.white)
                 }
             }
         }
@@ -190,8 +194,12 @@ struct LookEditor: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let header { Text(header).font(.ui(.subheadline, .semibold)).foregroundStyle(Theme.text2).frame(maxWidth: .infinity, alignment: .center) }
-                if modes.count > 1 {
-                    GlassSegments(items: modes.map { ($0, $0.title, nil) }, selection: shown) { pick($0) }
+                let tabs = modes.filter { $0 != .day }
+                if tabs.count > 1 {
+                    GlassSegments(items: tabs.map { ($0, $0.title, nil) }, selection: shown == .day ? .white : shown) { m in
+                        if m == .white, mode == .day || mode == .white { return }
+                        pick(m)
+                    }
                 }
                 switch mode ?? modes.first ?? .white {
                 case .day, .white: whites(shown)
@@ -217,9 +225,9 @@ struct LookEditor: View {
     private var height: CGFloat {
         let base: CGFloat = (header == nil ? 0 : 30) + (modes.count > 1 ? 68 : 0)
         switch mode ?? modes.first ?? .white {
-        case .day, .white: return base + 372
+        case .day, .white: return base + (home.dayKelvin == nil ? 380 : 450)
         case .color: return base + (canGradient ? (blend ? 520 : 440) : 386)
-        case .effect: return base + CGFloat(min(3, (effects.count + 2) / 3)) * 86 + 80
+        case .effect: return base + CGFloat(min(4, (effects.count + 1) / 2)) * 80 + 90
         }
     }
 
@@ -284,46 +292,54 @@ struct LookEditor: View {
                          if on { apply(.day) } else { apply(.white(white)) }
                      },
                      onDockPreview: { p in withAnimation(.snappy(duration: 0.25)) { preview = p.map { $0 ? .day : .white } } })
-            if following {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(outside.map { "Following the day · \(Looks.kelvin($0)) now" } ?? "Following the day").font(.ui(.subheadline, .semibold)).foregroundStyle(Theme.text1)
-                    Text("Cool at midday, warm by evening. Drag the sun off the ring to hold a white instead.").font(.ui(.footnote)).foregroundStyle(Theme.text3)
+
+            if outside != nil {
+                Toggle(isOn: Binding(get: { following }, set: { on in
+                    withAnimation(.snappy) { mode = on ? .day : .white }
+                    if on { apply(.day) } else { apply(.white(white)) }
+                })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Follow the day").font(.ui(size: 15, .medium)).foregroundStyle(Theme.text1)
+                        Text(following ? outside.map { "\(Looks.kelvin($0)) now · cool at midday, warm by evening" } ?? "" : "The white changes with the sun")
+                            .font(.ui(size: 12)).foregroundStyle(Theme.text3)
+                    }
                 }
-                .padding(.horizontal, 4)
-                if home.settings["adaptive"]["enabled"].bool == true {
+                .tint(Theme.ink)
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .background(Theme.inset, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                if following, home.settings["adaptive"]["enabled"].bool == true {
                     Toggle(isOn: Binding(get: { home.settings["follow_day"]["brightness"].bool == true }, set: { home.setFollowBrightness($0) })) {
-                        Text("Dim through the evening").font(.ui(.subheadline, .medium)).foregroundStyle(Theme.text1)
+                        Text("Dim through the evening").font(.ui(size: 15, .medium)).foregroundStyle(Theme.text1)
                     }
-                    .tint(stage.accent)
-                    .padding(.horizontal, 16).padding(.vertical, 10).card(22)
+                    .tint(Theme.ink)
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .background(Theme.inset, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 }
-            } else {
-                HStack(spacing: 8) {
-                    Circle().fill(Color(kelvin: white)).frame(width: 12, height: 12).overlay(Circle().strokeBorder(Theme.line, lineWidth: 1))
-                    Text(Whites.name(white).map { "\($0) white" } ?? "White").font(.ui(.subheadline, .semibold)).foregroundStyle(Theme.text1)
-                    Text(Looks.kelvin(white)).font(.ui(.subheadline)).monospacedDigit().foregroundStyle(Theme.text3)
-                    Spacer()
-                }
-                .padding(.horizontal, 4)
-                GlassGroup {
-                    HStack(spacing: 6) {
-                        ForEach(Whites.named, id: \.kelvin) { n in
-                            let sel = abs(white - n.kelvin) <= 60
-                            let fill = Color(kelvin: n.kelvin)
-                            Button { white = n.kelvin; Haptics.play("selection"); apply(.white(n.kelvin)) } label: {
-                                Text(n.name).font(.ui(.footnote, .semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                                    .foregroundStyle(sel ? fill.ink : Theme.text1)
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                                    .contentShape(Capsule())
-                            }
-                            .buttonStyle(Pressable())
-                            .glassed(Capsule(), tint: sel ? fill : nil, or: sel ? AnyShapeStyle(fill) : AnyShapeStyle(Theme.surface))
-                            .accessibilityLabel("\(n.name) white").accessibilityAddTraits(sel ? .isSelected : [])
-                        }
-                    }
-                }
-                .animation(.spring(response: 0.3, dampingFraction: 0.75), value: white)
             }
+            Text("Named whites").font(.ui(size: 14, .medium)).foregroundStyle(Theme.text1).padding(.top, 4)
+            HStack(spacing: 0) {
+                ForEach(Whites.named, id: \.kelvin) { n in
+                    let sel = !following && abs(white - n.kelvin) <= 60
+                    Button {
+                        white = n.kelvin; Haptics.play("selection")
+                        if mode != .white { withAnimation(.snappy) { mode = .white } }
+                        apply(.white(n.kelvin))
+                    } label: {
+                        VStack(spacing: 6) {
+                            Circle().fill(Color(kelvin: n.kelvin).mixed(with: n.kelvin < 3500 ? Color(hex: 0xFF8A3D) : Color(hex: 0x9CC0FF), n.kelvin < 2500 || n.kelvin > 6000 ? 0.45 : 0.15))
+                                .frame(width: 36, height: 36)
+                                .overlay(Circle().strokeBorder(Color.black.opacity(0.05), lineWidth: 1))
+                                .padding(3)
+                                .overlay(Circle().strokeBorder(Theme.ink, lineWidth: sel ? 2 : 0))
+                            Text(n.name).font(.ui(size: 11, sel ? .semibold : .regular)).foregroundStyle(sel ? Theme.text1 : Theme.text3).lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity).contentShape(Rectangle())
+                    }
+                    .buttonStyle(Pressable())
+                    .accessibilityLabel("\(n.name) white").accessibilityAddTraits(sel ? .isSelected : [])
+                }
+            }
+            .animation(.spring(response: 0.3, dampingFraction: 0.75), value: white)
         }
     }
 
@@ -393,25 +409,44 @@ struct LookEditor: View {
     // ---------------------------------------------------------------- Effect
     private var effectGrid: some View {
         let playing: String? = { if case .effect(let e) = look { return e }; return nil }()
-        return GlassGroup {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
-                ForEach(effects, id: \.self) { e in
-                    let sel = playing == e
-                    Button { effect = e; Haptics.play("selection"); apply(.effect(e)) } label: {
-                        VStack(spacing: 8) {
-                            Image(systemName: Looks.effectSymbol(e)).font(.system(size: 20, weight: .semibold)).symbolEffect(.bounce, value: sel)
-                            Text(Looks.effectName(e)).font(.ui(.footnote, .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+        return LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+            ForEach(effects, id: \.self) { e in
+                let sel = playing == e
+                let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+                Button { effect = e; Haptics.play("selection"); apply(.effect(e)) } label: {
+                    ZStack(alignment: .bottomLeading) {
+                        LinearGradient(colors: Self.effectColors(e), startPoint: .topLeading, endPoint: .bottomTrailing)
+                        Text(Looks.effectName(e)).font(.ui(size: 14, .semibold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
+                            .padding(12)
+                        if sel {
+                            Text("Playing").font(.ui(size: 11, .medium)).foregroundStyle(.white.opacity(0.9))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(10)
                         }
-                        .foregroundStyle(sel ? stage.accent.ink : Theme.text1)
-                        .frame(maxWidth: .infinity, minHeight: 76).contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     }
-                    .buttonStyle(Pressable())
-                    .glassed(RoundedRectangle(cornerRadius: 22, style: .continuous), tint: sel ? stage.accent : nil, or: sel ? AnyShapeStyle(stage.accent) : AnyShapeStyle(Theme.surface))
-                    .accessibilityAddTraits(sel ? .isSelected : [])
+                    .frame(height: 70)
+                    .clipShape(shape)
+                    .overlay(shape.strokeBorder(Theme.ink, lineWidth: sel ? 2 : 0))
+                    .contentShape(shape)
                 }
+                .buttonStyle(Pressable())
+                .accessibilityLabel(Looks.effectName(e))
+                .accessibilityAddTraits(sel ? .isSelected : [])
             }
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.75), value: playing)
+    }
+
+    /// Each effect drawn as the colors it plays
+    static func effectColors(_ e: String) -> [Color] {
+        let n = Looks.effectName(e).lowercased()
+        let pick: [String: [UInt32]] = [
+            "candle": [0xFF8A2B, 0xFFC27A], "fire": [0xD92D3F, 0xFF8A2B], "sparkle": [0x7B5CFF, 0xB9A6FF],
+            "prism": [0xF0577A, 0x9B5CFF, 0x2BC8C0], "sunrise": [0xFF8A2B, 0xFFD49A, 0x9CC0FF], "ocean": [0x1F3FB8, 0x2BC8C0],
+            "aurora": [0x2BC8A0, 0x7B5CFF], "rain": [0x4C8DFF, 0x9CC0FF], "party": [0xFF4FA3, 0xFFC94A, 0x4C8DFF],
+            "glisten": [0xFFD49A, 0xFFFFFF], "sunset": [0xFF5E57, 0xFFB35C], "loop": [0x4C8DFF, 0xF0577A],
+        ]
+        for (k, v) in pick where n.contains(k) { return v.map { Color(hex: $0) } }
+        return [Color(hex: 0x55514D), Color(hex: 0x8E8984)]
     }
 }
 
