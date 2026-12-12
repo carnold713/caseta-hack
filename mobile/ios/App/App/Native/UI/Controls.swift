@@ -21,6 +21,12 @@ struct Slab<Label: View>: View {
     var onChange: (Int) -> Void
     var onEnd: (Int) -> Void = { _ in }
     var onTap: (() -> Void)? = nil
+    /// what fills the bar up to the level, the tint unless given
+    var fill: AnyShapeStyle? = nil
+    /// the bar beyond the level while it is on, a wash of the tint unless given
+    var track: Color? = nil
+    /// words over the filled part, the tint's own ink unless given
+    var fillInk: Color? = nil
     @ViewBuilder var label: (_ shown: Int, _ ink: Color, _ meta: Color) -> Label
 
     @State private var drag: Int?
@@ -35,22 +41,23 @@ struct Slab<Label: View>: View {
             let w = g.size.width * CGFloat(shown) / 100
             let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
             ZStack(alignment: .leading) {
-                shape.fill(shown > 0 ? tint.mixed(with: .white, 0.78) : Theme.surface)
-                Rectangle().fill(tint).frame(width: max(0, w))
+                let ink = fillInk ?? tint.ink
+                shape.fill(shown > 0 ? (track ?? tint.mixed(with: .white, 0.78)) : Theme.card)
+                Rectangle().fill(fill ?? AnyShapeStyle(tint)).frame(width: max(0, w))
                     .overlay(alignment: .trailing) {
                         // the edge you are holding
-                        Capsule().fill(tint.ink.opacity(lifted ? 0.9 : 0.45)).frame(width: 4, height: lifted ? height * 0.5 : height * 0.32)
-                            .padding(.trailing, 7).opacity(draggable && shown > 6 && shown < 100 ? 1 : 0)
+                        Capsule().fill(ink.opacity(lifted ? 0.9 : 0.45)).frame(width: 4, height: lifted ? height * 0.5 : height * 0.32)
+                            .padding(.trailing, 7).opacity(draggable && lifted && shown > 6 && shown < 100 ? 1 : 0)
                     }
                 label(shown, Theme.text1, shown > 0 ? Theme.text2 : Theme.text3)
                     .frame(width: g.size.width, height: g.size.height, alignment: .leading)
-                label(shown, tint.ink, tint.ink.opacity(0.78))
+                label(shown, ink, ink.opacity(0.9))
                     .frame(width: g.size.width, height: g.size.height, alignment: .leading)
                     .mask(alignment: .leading) { Rectangle().frame(width: max(0, w)) }
                     .allowsHitTesting(false)
             }
             .clipShape(shape)
-            .background { shape.fill(Theme.surface).shadow(color: Color(hex: 0x1B2A4A).opacity(lifted ? 0.14 : 0.07), radius: lifted ? 18 : 12, y: lifted ? 8 : 5) }
+            .background { shape.fill(Color.white.opacity(0.6)).shadow(color: .black.opacity(lifted ? 0.12 : 0.05), radius: lifted ? 18 : 8, y: lifted ? 8 : 4) }
             .scaleEffect(lifted ? 1.015 : 1)
             .animation(.spring(response: 0.3, dampingFraction: 0.72), value: lifted)
             .animation(lifted ? nil : .spring(response: 0.35, dampingFraction: 0.82), value: shown)
@@ -104,7 +111,7 @@ struct LevelDial: View {
     @State private var pull: Double = 0          // how far past the low end the knob is being pulled, 0...1
     @State private var pullTask: Task<Void, Never>?
     @State private var spent = false             // this drag already turned the lamp off
-    private let width: CGFloat = 30
+    private let width: CGFloat = 28
 
     /// Where a point sits round the ring, in degrees from the low end; the arc is 270 long
     private static func sweep(at p: CGPoint, around c: CGPoint) -> Double {
@@ -127,29 +134,19 @@ struct LevelDial: View {
             let angle = Angle.degrees(135 + 270 * Double(shown) / 100 - 18 * pull)
             let center = CGPoint(x: g.size.width / 2, y: g.size.height / 2)
             ZStack {
-                // the light it gives off: wider and fuller the brighter it is, and still
-                let f = 0.25 + 0.75 * Double(shown) / 100
-                Circle().fill(RadialGradient(colors: [tint.opacity(0.5 * f), tint.opacity(0.18 * f), tint.opacity(0)], center: .center, startRadius: r * 0.3, endRadius: side * 0.66))
-                    .frame(width: side * 1.32, height: side * 1.32)
-                    .scaleEffect(0.9 + 0.1 * f)
+                Circle().trim(from: 0, to: 0.75).stroke(Color.white.opacity(0.3), style: StrokeStyle(lineWidth: width, lineCap: .round))
+                    .rotationEffect(.degrees(135)).frame(width: r * 2, height: r * 2)
+                Circle().trim(from: 0, to: max(0.0001, 0.75 * Double(shown) / 100)).stroke(Color.white, style: StrokeStyle(lineWidth: width, lineCap: .round))
+                    .rotationEffect(.degrees(135)).frame(width: r * 2, height: r * 2)
                     .opacity(shown > 0 ? 1 : 0)
+                HeroNumber(value: shown, on: shown > 0, size: min(130, r * 0.95))
+                    .frame(width: max(0, r * 1.5))
+                    .offset(y: -r * 0.06)
                     .allowsHitTesting(false)
-                ForEach(0..<28, id: \.self) { i in
-                    let lit = Double(i) / 27 * 100 <= Double(shown) && shown > 0
-                    Capsule().fill(lit ? tint.deepened.opacity(0.7) : tint.mixed(with: .white, 0.5).opacity(0.7))
-                        .frame(width: 2.5, height: i % 9 == 0 ? 10 : 6)
-                        .offset(y: -(side / 2 - 4))
-                        .rotationEffect(.degrees(225 + 270 * Double(i) / 27))
-                }
-                Circle().trim(from: 0, to: 0.75).stroke(shown > 0 ? tint.mixed(with: .white, 0.55) : tint.mixed(with: .white, 0.72), style: StrokeStyle(lineWidth: width, lineCap: .round))
-                    .rotationEffect(.degrees(135)).frame(width: r * 2, height: r * 2)
-                Circle().trim(from: 0, to: max(0.0001, 0.75 * Double(shown) / 100)).stroke(tint, style: StrokeStyle(lineWidth: width, lineCap: .round))
-                    .rotationEffect(.degrees(135)).frame(width: r * 2, height: r * 2)
-                    .opacity(shown > 0 ? 1 : 0)
-                    .shadow(color: tint.deepened.opacity(shown > 0 ? 0.28 : 0), radius: 12, y: 5)
-                Circle().fill(.white)
-                    .shadow(color: Color(hex: 0x0B1E4A).opacity(lifted ? 0.32 : 0.2), radius: lifted ? 10 : 4, y: lifted ? 5 : 2)
-                    .frame(width: width + 8, height: width + 8)
+                Circle().fill(stage.color.heroDeep)
+                    .overlay(Circle().strokeBorder(Color.white, lineWidth: 3))
+                    .shadow(color: .black.opacity(lifted ? 0.3 : 0.15), radius: lifted ? 10 : 4, y: lifted ? 5 : 2)
+                    .frame(width: 26, height: 26)
                     .scaleEffect(lifted ? 1.15 - 0.25 * pull : 1)
                     .padding(14).contentShape(Circle())
                     .offset(x: r * cos(angle.radians), y: r * sin(angle.radians))
@@ -188,20 +185,8 @@ struct LevelDial: View {
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { drag = nil } }
                             }
                     )
-                Button(action: onPower) {
-                    VStack(spacing: r < 110 ? 4 : 10) {
-                        Text(shown > 0 ? "\(shown)%" : "Off").font(.system(size: min(56, r * 0.42), weight: .bold, design: .rounded)).foregroundStyle(Theme.text1).lineLimit(1).minimumScaleFactor(0.5)
-                            .monospacedDigit().contentTransition(.numericText()).animation(.snappy, value: shown)
-                        Image(systemName: "power").font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(on ? tint.ink : Theme.text3)
-                            .frame(width: 44, height: 44).background(on ? tint : Theme.surface, in: Circle())
-                            .shadow(color: Color(hex: 0x1B2A4A).opacity(0.1), radius: 6, y: 3)
-                    }
-                    .frame(width: max(0, r * 2 - width - 24), height: max(0, r * 2 - width - 24))
-                    .contentShape(Circle())
-                }
-                .buttonStyle(Pressable())
-                .accessibilityLabel(on ? "Turn off" : "Turn on")
+                HeroPower(on: on, size: 64, action: onPower)
+                    .offset(y: r * 0.74)
             }
             .frame(width: g.size.width, height: g.size.height)
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: lifted)
@@ -238,15 +223,15 @@ struct GlassSegments<T: Hashable>: View {
     var onPick: (T) -> Void
 
     var body: some View {
-        let fill = tint ?? stage.accent
+        let fill = tint ?? Theme.ink
         GlassGroup {
             HStack(spacing: 0) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, it in
                     let sel = it.value == selection
                     Button { if !sel { Haptics.play("selection"); onPick(it.value) } } label: {
                         HStack(spacing: 6) {
-                            if let s = it.symbol { Image(systemName: s).font(.footnote.weight(.semibold)) }
-                            Text(it.title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                            if let s = it.symbol { Image(systemName: s).font(.ui(.footnote, .semibold)) }
+                            Text(it.title).font(.ui(.subheadline, .semibold)).lineLimit(1).minimumScaleFactor(0.75)
                         }
                         .foregroundStyle(sel ? fill.ink : Theme.text1)
                         .frame(maxWidth: .infinity, minHeight: height)
@@ -264,7 +249,7 @@ struct GlassSegments<T: Hashable>: View {
                 }
             }
             .padding(4)
-            .glassed(Capsule(), tint: stage.color.opacity(0.16), interactive: false, or: stage.soft.mixed(with: .white, 0.3))
+            .background(Theme.inset, in: Capsule())
         }
         .animation(.spring(response: 0.32, dampingFraction: 0.78), value: selection)
     }
@@ -278,9 +263,11 @@ struct StageButton: View {
     var action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 17, weight: .bold)).foregroundStyle(stage.ink)
-                .frame(width: 44, height: 44)
-                .glassed(Circle(), or: stage.ink.opacity(0.18))
+            Image(systemName: symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text1)
+                .frame(width: 40, height: 40)
+                .glassed(Circle(), tint: .white.opacity(0.5), or: Color.white.opacity(0.72))
+                .shadow(color: .black.opacity(0.05), radius: 4, y: 4)
+                .frame(width: 44, height: 44).contentShape(Circle())
         }
         .buttonStyle(Pressable())
         .accessibilityLabel(label)
@@ -304,11 +291,12 @@ struct StagePower: View {
     private let holdFor = 0.8
 
     var body: some View {
-        Image(systemName: "power").font(.system(size: 17, weight: .bold))
-            .foregroundStyle(on ? stage.color : stage.ink)
+        Image(systemName: "power").font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(on ? Color.white : Theme.text1)
+            .frame(width: 40, height: 40)
+            .background(on ? Theme.ink : Color.white.opacity(0.72), in: Circle())
+            .overlay { Circle().trim(from: 0, to: progress).stroke(Theme.ink, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90)).padding(-5) }
             .frame(width: 44, height: 44)
-            .glassed(Circle(), tint: on ? stage.ink.opacity(0.92) : nil, or: on ? AnyShapeStyle(stage.ink) : AnyShapeStyle(stage.ink.opacity(0.18)))
-            .overlay { Circle().trim(from: 0, to: progress).stroke(stage.ink, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90)).padding(-5) }
             .scaleEffect(pressing ? 0.92 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.65), value: pressing)
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: on)
@@ -361,11 +349,11 @@ struct PowerPuck: View {
     var action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: "power").font(.system(size: size * 0.38, weight: .bold))
+            Image(systemName: "power").font(.system(size: size * 0.4, weight: .medium))
                 .foregroundStyle(on ? tint.deepened : Theme.text3)
                 .frame(width: size, height: size)
                 .background(on ? Color.white : Theme.inset, in: Circle())
-                .shadow(color: Color(hex: 0x1B2A4A).opacity(on ? 0.16 : 0), radius: 5, y: 2)
+                .shadow(color: .black.opacity(on ? 0.12 : 0), radius: 5, y: 3)
                 .frame(width: max(size, 48), height: max(size, 48)).contentShape(Rectangle())
         }
         .buttonStyle(Pressable())
@@ -374,14 +362,26 @@ struct PowerPuck: View {
 }
 
 // ================================================================ a device as a tile
-/// A light, fan or shade as a tile. Tap it and it turns on or off; drag it sideways and it dims; the arrow in its
-/// corner opens its own page. Hold it for more.
+/// A light, fan or shade as a tile: a white card that fills from the left with a pale wash of its light as far as it
+/// is bright. Tap it (or its icon) to switch it, drag it sideways to dim it. Hold it to open it, favorite it or
+/// move it. No switches on tiles.
 struct DeviceTile: View {
     @Environment(HomeStore.self) private var home
     @Environment(Router.self) private var router
+    @Environment(\.stage) private var stage
     let device: Device
     var compact = false
     var highlighted = false
+    @State private var moving = false
+
+    static func symbol(_ d: Device) -> String {
+        switch d.domain {
+        case "fan": return "fan"
+        case "cover": return "blinds.horizontal.closed"
+        case "switch": return "lightswitch.on"
+        default: return "lightbulb"
+        }
+    }
 
     var body: some View {
         let d = device
@@ -390,7 +390,8 @@ struct DeviceTile: View {
         let level = d.domain == "switch" ? (on ? 100 : 0) : home.level(d.id)
         let fav = home.isPinned("d:\(d.id)")
         let playing = d.isLamp ? home.playing(d.id) : nil
-        Slab(value: on || d.domain == "cover" ? level : 0, tint: fill, height: compact ? 84 : 108, radius: 26,
+        let wash = fill.heroVivid.mixed(with: .white, 0.8)
+        Slab(value: on || d.domain == "cover" ? level : 0, tint: wash, height: compact ? 72 : 80, radius: 22,
              draggable: d.domain != "switch", steps: d.domain == "fan" ? 4 : 0, live: d.domain == "light",
              onChange: { n in
                  switch d.domain {
@@ -401,55 +402,47 @@ struct DeviceTile: View {
              onTap: {
                  // a tap never moves a shade by accident
                  if d.domain == "cover" { router.open(.light(d.id)) } else { home.toggleLight(d.id) }
-             }) { shown, ink, meta in
-            VStack(alignment: .leading, spacing: compact ? 6 : 10) {
+             },
+             track: Theme.card, fillInk: Theme.text1) { shown, _, _ in
+            let lit = shown > 0 || (d.domain == "switch" && on)
+            VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top) {
                     Group {
-                        if let e = playing { Image(systemName: Looks.effectSymbol(e)).font(.system(size: 16, weight: .bold)).foregroundStyle(ink) }
-                        else { ArtImage(name: d.art(kind: home.lightKind(d.id))).foregroundStyle(ink).frame(width: 24, height: 24) }
+                        if let e = playing { Image(systemName: Looks.effectSymbol(e)) }
+                        else { Image(systemName: Self.symbol(d)) }
                     }
-                        .frame(width: 36, height: 36)
-                        .background(ink.opacity(0.1), in: Circle())
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(meta)
-                        .frame(width: 28, height: 28)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(lit ? fill.heroDeep.ink : Theme.text3)
+                    .frame(width: 36, height: 36)
+                    .background(lit ? fill.heroVivid : Theme.inset, in: Circle())
+                    Spacer(minLength: 4)
+                    HStack(spacing: 4) {
+                        if home.timerOn(device: d.id) != nil { Image(systemName: "timer").font(.system(size: 11, weight: .semibold)) }
+                        Text(DeviceTile.value(d, shown: shown, on: lit, home: home))
+                            .contentTransition(.numericText())
+                    }
+                    .font(.ui(size: 15, .semibold, relativeTo: .subheadline)).monospacedDigit()
+                    .foregroundStyle(lit ? Theme.text1 : Theme.text3).lineLimit(1)
+                    .padding(.top, 6)
                 }
                 Spacer(minLength: 0)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(d.name).font(.subheadline.weight(.bold)).lineLimit(1).foregroundStyle(ink)
-                    HStack(spacing: 5) {
-                        Text(DeviceTile.value(d, shown: shown, on: shown > 0 || (d.domain == "switch" && on), home: home) + (playing.map { shown > 0 ? " · \(Looks.effectName($0))" : "" } ?? ""))
-                            .lineLimit(1)
-                            .font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(meta)
-                            .contentTransition(.numericText())
-                        if home.timerOn(device: d.id) != nil { Image(systemName: "timer").font(.caption2.weight(.semibold)).foregroundStyle(meta) }
-                    }
+                HStack(spacing: 4) {
+                    Text(d.name).lineLimit(1)
+                    if fav { Image(systemName: "star.fill").font(.system(size: 10, weight: .bold)) }
                 }
+                .font(.ui(size: 15, .semibold, relativeTo: .subheadline))
+                .foregroundStyle(lit ? Theme.text1 : Theme.text3)
             }
-            .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 12)
+            .padding(.horizontal, 12).padding(.vertical, 10)
         }
-        .overlay(alignment: .topTrailing) {
-            // the corner opens the page; the rest of the tile is the switch
-            Button { router.open(.light(d.id)) } label: { Color.clear.frame(width: 52, height: 52).contentShape(Rectangle()) }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Open \(d.name)")
-        }
-        .overlay { if highlighted { RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(fill.deepened, lineWidth: 2) } }
+        .overlay { if highlighted { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(fill.heroDeep, lineWidth: 2) } }
         .contextMenu {
-            Button("Open", systemImage: "arrow.up.right") { router.open(.light(d.id)) }
-            if d.domain != "cover" { Button(on ? "Turn off" : "Turn on", systemImage: "power") { home.toggleLight(d.id) } }
-            if d.hasLooks {
-                Section("Look") {
-                    if d.ct {
-                        Button("Day", systemImage: "sun.max") { home.apply(.day, to: [d.id]) }
-                        Button("Warm white", systemImage: "flame") { home.apply(.white(2700), to: [d.id]) }
-                        Button("Cool white", systemImage: "snowflake") { home.apply(.white(5000), to: [d.id]) }
-                    }
-                    if d.color { ForEach(Recents.shared.colors.prefix(2), id: \.self) { h in Button(LampColors.name(h), systemImage: "circle.fill") { home.apply(.color(h), to: [d.id]) } } }
-                }
-            }
+            Button("Open", systemImage: "arrow.right") { router.open(.light(d.id)) }
             Button(fav ? "Remove from Favorites" : "Add to Favorites", systemImage: fav ? "star.slash" : "star") { home.togglePin("d:\(d.id)") }
+            Button("Move to…", systemImage: "arrow.right.square") { moving = true }
+            Button("Device settings", systemImage: "slider.horizontal.3") { router.open(.deviceInfo(d.id)) }
         }
+        .sheet(isPresented: $moving) { MoveSheet(deviceId: d.id).environment(\.stage, stage) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(d.name)
         .accessibilityValue(DeviceTile.value(d, shown: level, on: on, home: home))
@@ -516,17 +509,19 @@ struct SceneChip: View {
     let name: String
     var symbol: String? = nil
     var showing = false
+    /// stretch to the width it is given, as in a row of three
+    var fill = false
     var action: () -> Void
     var body: some View {
         Button(action: action) {
             HStack(spacing: 7) {
-                if let symbol { Image(systemName: symbol).font(.footnote.weight(.semibold)).symbolRenderingMode(.hierarchical) }
-                Text(name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                if let symbol { Image(systemName: symbol).font(.ui(.footnote, .semibold)).symbolRenderingMode(.hierarchical) }
+                Text(name).font(.ui(.subheadline, .semibold)).lineLimit(1)
             }
-            .foregroundStyle(showing ? stage.accent.ink : Theme.text1)
-            .padding(.horizontal, 16).frame(height: 44)
-            .background(showing ? stage.accent : Theme.surface, in: Capsule())
-            .shadow(color: Color(hex: 0x1B2A4A).opacity(0.07), radius: 8, y: 3)
+            .foregroundStyle(showing ? Color.white : Theme.text1)
+            .padding(.horizontal, 18).frame(minWidth: 96, maxWidth: fill ? .infinity : nil).frame(height: 44)
+            .background(showing ? Theme.ink : Color.white.opacity(0.72), in: Capsule())
+            .shadow(color: .black.opacity(0.05), radius: 8, y: 4)
             .contentShape(Capsule())
         }
         .buttonStyle(Pressable())
@@ -577,18 +572,18 @@ struct PillButton: View {
     var destructive = false
     var action: () -> Void
     var body: some View {
-        let ink: Color = prominent ? stage.accent.ink : destructive ? Color(hex: 0xD93A3F) : Theme.text1
+        let ink: Color = prominent ? .white : destructive ? Theme.red : Theme.text1
         Button(action: action) {
             HStack(spacing: 8) {
-                if let symbol { Image(systemName: symbol).font(.subheadline.weight(.semibold)) }
-                Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                if let symbol { Image(systemName: symbol).font(.ui(.subheadline, .semibold)) }
+                Text(title).font(.ui(.subheadline, .semibold)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(ink)
             .frame(maxWidth: .infinity, minHeight: 52)
             .contentShape(Capsule())
         }
         .buttonStyle(Pressable())
-        .glassed(Capsule(), tint: prominent ? stage.accent : nil, or: prominent ? AnyShapeStyle(stage.accent) : AnyShapeStyle(Theme.surface))
+        .background(prominent ? AnyShapeStyle(Theme.ink) : AnyShapeStyle(Theme.inset), in: Capsule())
     }
 }
 
@@ -621,16 +616,16 @@ struct StageHeader<Trailing: View>: View {
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 34, weight: .bold)).foregroundStyle(stage.ink).lineLimit(1).minimumScaleFactor(0.6)
+                Text(title).font(.serif(44)).foregroundStyle(Theme.text1).lineLimit(1).minimumScaleFactor(0.6)
                 if let sub {
-                    let line = Text(sub).font(.subheadline.weight(.medium)).foregroundStyle(stage.ink.opacity(0.8)).lineLimit(1)
+                    let line = Text(sub).font(.ui(size: 14, .medium, relativeTo: .subheadline)).foregroundStyle(Theme.text3).lineLimit(1)
                     if let onSub { Button(action: onSub) { line.contentTransition(.numericText()) }.buttonStyle(.plain) } else { line }
                 }
             }
             Spacer(minLength: 8)
             trailing()
         }
-        .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, 18)
+        .padding(.horizontal, 22).padding(.top, 6).padding(.bottom, 14)
     }
 }
 extension StageHeader where Trailing == EmptyView {
@@ -650,8 +645,8 @@ struct Row<Trailing: View>: View {
                     .frame(width: 40, height: 40).background(Color.accentColor.opacity(0.12), in: Circle())
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.semibold)).foregroundStyle(Theme.text1)
-                if let sub { Text(sub).font(.footnote).foregroundStyle(Theme.text3).lineLimit(3).multilineTextAlignment(.leading) }
+                Text(title).font(.ui(.body, .semibold)).foregroundStyle(Theme.text1)
+                if let sub { Text(sub).font(.ui(.footnote)).foregroundStyle(Theme.text3).lineLimit(3).multilineTextAlignment(.leading) }
             }
             Spacer(minLength: 8)
             trailing()
@@ -669,10 +664,10 @@ struct BarIcon: View {
     @Environment(\.stage) private var stage
     let symbol: String
     init(_ symbol: String) { self.symbol = symbol }
-    var body: some View { Image(systemName: symbol).fontWeight(.semibold).foregroundStyle(stage.ink) }
+    var body: some View { Image(systemName: symbol).fontWeight(.semibold).foregroundStyle(stage.hero ? stage.heroInk : Theme.text1) }
 }
 
-struct Chevron: View { var body: some View { Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(Theme.text4) } }
+struct Chevron: View { var body: some View { Image(systemName: "chevron.right").font(.ui(.footnote, .bold)).foregroundStyle(Theme.text4) } }
 
 /// A grouped card of rows with hairlines between them
 struct CardGroup<Content: View>: View {
@@ -693,7 +688,7 @@ struct SectionLabel: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text.uppercased()).font(.caption.weight(.semibold)).kerning(0.6).foregroundStyle(Theme.text3)
+        Text(text.uppercased()).font(.ui(.caption, .semibold)).kerning(0.6).foregroundStyle(Theme.text3)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 4)
             .accessibilityAddTraits(.isHeader)
     }
@@ -705,7 +700,7 @@ struct HintLine: View {
     let text: String
     var body: some View {
         if !Recents.shared.hints.contains(key) {
-            Text(text).font(.footnote).foregroundStyle(Theme.text3).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 4)
+            Text(text).font(.ui(.footnote)).foregroundStyle(Theme.text3).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 4)
                 .transition(.opacity)
         }
     }

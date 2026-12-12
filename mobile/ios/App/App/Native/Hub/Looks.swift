@@ -137,7 +137,7 @@ extension HomeStore {
 enum Looks {
     static func kelvin(_ k: Int) -> String {
         let f = NumberFormatter(); f.numberStyle = .decimal; f.locale = Locale(identifier: "en_US")
-        return (f.string(from: NSNumber(value: k)) ?? "\(k)") + " K"
+        return "\(k) K"
     }
     static func gradientName(_ g: [String]) -> String {
         if let r = GradientBar.ready.first(where: { $0.hexes.map { $0.lowercased() } == g.map { $0.lowercased() } }) { return "\(r.name) gradient" }

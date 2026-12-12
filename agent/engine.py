@@ -9,6 +9,8 @@ Actions are the same JSON shape the hub validates (see hub/validate.js):
 Targets are "d:<device_id>", "g:<group_id>", "a:<room>" or "h:all" / "h:shades" / "h:fans".
 "a:<room>" names one of the app's own rooms when the config carries them (settings.rooms), and the
 bridge's own area when it does not.
+step: {target, delta} nudges the lights in the target that are on (off ones stay off, never below 1);
+a fan steps one speed.
 cycle_presets: {preset_ids, dir?} steps through those scenes, one per press; dir -1 steps back, so
 one button can go forwards through a room's moods and another back through the same list.
 color: {target, kelvin | hex, level?, fade?} reaches only the Hue and Nanoleaf lights in the target
@@ -902,7 +904,12 @@ class ActionRunner:
                     idx = max(0, min(len(FAN_ORDER) - 1, idx + (1 if delta > 0 else -1)))
                     coros.append(bridge.set_fan(d, FAN_ORDER[idx]))
                 else:
-                    coros.append(self._set_level(d, max(0, min(100, self._level_of(d) + delta)), a.get("fade", 0)))
+                    # a nudge moves only the lights that are already on, and dimming stops at a glow
+                    # rather than turning one off: off lights in the room stay off
+                    cur = self._level_of(d)
+                    if cur <= 0:
+                        continue
+                    coros.append(self._set_level(d, max(1, min(100, cur + delta)), a.get("fade", 0)))
             await asyncio.gather(*coros)
             return None
 

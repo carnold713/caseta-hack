@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// What the house does without the app: routines that run by the clock or the sun, and remotes on the wall.
-/// The record of both is Activity, behind the button on the blue.
+/// What the house does without the app: today as a ribbon, the routines, and ready-made ones to start from.
+/// Remotes live in Settings and on each room. The record of it all is Activity.
 struct AutomationsView: View {
     @Environment(\.stage) private var stage
     @Environment(HomeStore.self) private var home
@@ -9,47 +9,76 @@ struct AutomationsView: View {
     @State private var drafting = false
 
     var body: some View {
-        @Bindable var router = router
-        let remotes = router.automations == "remotes"
-        VStack(spacing: 0) {
-            StageHeader(title: "Automations", sub: nextLine, onSub: nil) {
-                StageButton(symbol: "list.bullet", label: "Activity") { router.open(.activity) }
-                if !remotes { StageButton(symbol: "plus", label: "New routine") { newDraft() } }
-            }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    GlassSegments(items: [("routines", "Routines", nil), ("remotes", "Remotes", nil)], selection: router.automations) { v in
-                        withAnimation(.snappy(duration: 0.25)) { router.automations = v }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                StageHeader(title: "Automations", sub: nil) {
+                    Button { router.open(.activity) } label: {
+                        Text("Activity").font(.ui(size: 14, .semibold)).foregroundStyle(Theme.text1)
+                            .padding(.horizontal, 16).frame(height: 40).glassed(Capsule(), or: Color.white)
                     }
-                    if remotes { RemotesList() } else { RoutinesList(onNew: newDraft) }
+                    .buttonStyle(Pressable())
+                    StageButton(symbol: "plus", label: "New routine") { newDraft(nil) }
                 }
-                .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 32)
-                .frame(maxWidth: 760).frame(maxWidth: .infinity)
+                .padding(.top, 8)
+                VStack(alignment: .leading, spacing: 12) {
+                    RoutinesList(onNew: newDraft)
+                }
+                .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 32)
             }
-            .scrollIndicators(.hidden)
-            .sheetBody()
+            .frame(maxWidth: 760).frame(maxWidth: .infinity)
         }
-        .background(stage.color.ignoresSafeArea())
+        .scrollIndicators(.hidden)
+        .scrollContentBackground(.hidden)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $drafting) { NavigationStack { RoutineView(routineId: router.routineDraft?["id"].string ?? "") }.environment(\.stage, stage) }
+        .onReceive(NotificationCenter.default.publisher(for: .casetaNewRoutine)) { _ in newDraft(nil) }
     }
 
-    private var nextLine: String {
-        let next = home.routines.filter(\.enabled).compactMap { r in home.nextRun(r.id).map { (r, $0) } }.filter { $0.1 > Date() }.min { $0.1 < $1.1 }
-        guard let (r, at) = next else { return "Nothing coming up" }
-        let cal = Calendar.current, t = HomeStore.clock(at)
-        if cal.isDateInToday(at) { return "Next: \(r.name) · \(t)" }
-        if cal.isDateInTomorrow(at) { return "Next: \(r.name) · tomorrow, \(t)" }
-        return "Next: \(r.name) · \(at.formatted(.dateTime.weekday(.abbreviated))), \(t)"
-    }
-
-    /// A new routine starts as a draft: sunset, every day, the house on. Nothing is saved until Save.
-    private func newDraft() {
+    /// A new routine starts as a draft (a ready-made one, or sunset, every day, the house on). Nothing is saved until Save.
+    private func newDraft(_ ready: ReadyRoutine?) {
         let sun = !home.sun["sunset"].isNull
-        router.routineDraft = ["id": .s(HomeStore.uid()), "name": "", "enabled": true,
+        var d: JSON = ready?.draft(home) ?? ["name": "", "enabled": true,
                                "at": sun ? ["type": "sunset", "offset_min": 0] : ["type": "time", "time": "19:00", "offset_min": 0],
                                "days": [0, 1, 2, 3, 4, 5, 6], "actions": [["type": "level", "target": "h:all", "level": "on"]]]
+        d["id"] = .s(HomeStore.uid())
+        router.routineDraft = d
         drafting = true
+    }
+}
+
+/// Ready-made routines: a sensible start that opens as a draft to adjust before saving
+struct ReadyRoutine: Identifiable {
+    let id: String, name: String, sub: String, symbol: String
+    static let all: [ReadyRoutine] = [
+        .init(id: "porch", name: "Lights on at sunset", sub: "The outside lights come on as it gets dark", symbol: "sunset"),
+        .init(id: "welcome", name: "Welcome lights", sub: "On before you get home", symbol: "house"),
+        .init(id: "wakeup", name: "Wake-up light", sub: "A lamp rises before your alarm", symbol: "sun.max"),
+        .init(id: "alloff", name: "All off at bedtime", sub: "Everything off late at night", symbol: "moon"),
+    ]
+    @MainActor func draft(_ home: HomeStore) -> JSON {
+        let every: JSON = [0, 1, 2, 3, 4, 5, 6], weekdays: JSON = [1, 2, 3, 4, 5]
+        let sun = !home.sun["sunset"].isNull
+        switch id {
+        case "porch":
+            let outside = home.rooms.first { $0.name.lowercased().contains("out") || $0.name.lowercased().contains("porch") }
+            return ["name": .s(name), "enabled": true, "kind": "porch", "days": every,
+                    "at": sun ? ["type": "sunset", "offset_min": 0] : ["type": "time", "time": "18:30", "offset_min": 0],
+                    "actions": [["type": "level", "target": .s(outside.map { "a:\($0.id)" } ?? "h:all"), "level": "on"]]]
+        case "welcome":
+            let first = home.rooms.first
+            return ["name": .s(name), "enabled": true, "kind": "welcome", "days": weekdays,
+                    "at": ["type": "time", "time": "17:30", "offset_min": 0],
+                    "actions": [["type": "level", "target": .s(first.map { "a:\($0.id)" } ?? "h:all"), "level": 70, "fade": 60]]]
+        case "wakeup":
+            let lamp = home.rooms.first { $0.name.lowercased().contains("bed") }
+            return ["name": .s(name), "enabled": true, "kind": "wakeup", "days": weekdays,
+                    "at": ["type": "time", "time": "06:30", "offset_min": 0],
+                    "actions": [["type": "level", "target": .s(lamp.map { "a:\($0.id)" } ?? "h:all"), "level": 80, "fade": 900]]]
+        default:
+            return ["name": .s(name), "enabled": true, "kind": "alloff", "days": every,
+                    "at": ["type": "time", "time": "23:30", "offset_min": 0],
+                    "actions": [["type": "level", "target": "h:all", "level": "off"]]]
+        }
     }
 }
 
@@ -57,43 +86,194 @@ struct AutomationsView: View {
 struct RoutinesList: View {
     @Environment(HomeStore.self) private var home
     @Environment(Router.self) private var router
-    var onNew: () -> Void
+    var onNew: (ReadyRoutine?) -> Void
     @State private var deleting: Routine?
 
     var body: some View {
         let rs = home.routines.sorted { (minutes($0) ?? 0) < (minutes($1) ?? 0) }
+        let ready = ReadyRoutine.all.filter { !taken.contains($0.id) }
+        DayRibbon(routines: rs).padding(.bottom, 8)
+        if home.sun["sunset"].isNull {
+            Button { router.section = .home; router.paths[.home] = [.settings, .whereHome] } label: {
+                Row(symbol: "location", title: "Set where your home is for sunrise and sunset") { Chevron() }
+            }
+            .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 22, style: .continuous)))
+        }
         if rs.isEmpty {
-            VStack(spacing: 12) {
-                Image(systemName: "clock.arrow.2.circlepath").font(.system(size: 36)).foregroundStyle(Theme.text4)
-                Text("Nothing scheduled").font(.headline).foregroundStyle(Theme.text1)
-                Text("Have the lights come on at sunset.").font(.subheadline).foregroundStyle(Theme.text3)
-                PillButton(title: "Set that up", prominent: true, action: onNew).frame(maxWidth: 220)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Nothing scheduled").font(.serif(34)).foregroundStyle(Theme.text1)
+                Text("Start from one below, or tap + to make your own.").font(.ui(.subheadline)).foregroundStyle(Theme.text3)
             }
-            .frame(maxWidth: .infinity).padding(.top, 50)
+            .padding(22).frame(maxWidth: .infinity, alignment: .leading).card(26)
         } else {
-            DayRibbon(routines: rs)
-            if home.sun["sunset"].isNull {
-                Button { router.section = .home; router.paths[.home] = [.settings, .whereHome] } label: {
-                    Row(symbol: "location", title: "Set where your home is for sunrise and sunset") { Chevron() }
-                }
-                .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 22, style: .continuous)))
-            }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12, alignment: .top)], spacing: 12) {
+            SectionHead("Routines")
+            GroupCard {
                 ForEach(rs) { r in
-                    RoutineCard(routine: r)
+                    RoutineRow(routine: r)
                         .contextMenu {
+                            Button(r.enabled ? "Turn off" : "Turn on", systemImage: "power") { Haptics.play("selection"); home.updateRoutine(r.id) { $0["enabled"] = .bool(!r.enabled) } }
                             Button(r.skipUntil == nil ? "Skip next run" : "Stop skipping", systemImage: "forward.end") { home.skipNext(r, r.skipUntil == nil) }
                             Button("Duplicate", systemImage: "plus.square.on.square") { home.duplicateRoutine(r) }
                             Button("Delete", systemImage: "trash", role: .destructive) { deleting = r }
                         }
+                    if r.id != rs.last?.id { GroupDivider() }
                 }
             }
             .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
                 Button("Delete", role: .destructive) { if let r = deleting { home.deleteRoutine(r.id) } }
             }
         }
+        if !ready.isEmpty {
+            SectionHead("Ready-made").padding(.top, 8)
+            GroupCard {
+                ForEach(ready) { t in
+                    Button { onNew(t) } label: {
+                        HStack(spacing: 14) {
+                            Image(systemName: t.symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text2)
+                                .frame(width: 32, height: 32).background(Theme.inset, in: Circle())
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(t.name).font(.ui(size: 16, .medium, relativeTo: .body)).foregroundStyle(Theme.text1)
+                                Text(t.sub).font(.ui(size: 13, relativeTo: .footnote)).foregroundStyle(Theme.text3)
+                            }
+                            Spacer(minLength: 8)
+                            Chevron()
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 14).contentShape(Rectangle())
+                    }
+                    .buttonStyle(Pressable())
+                    if t.id != ready.last?.id { GroupDivider() }
+                }
+            }
+        }
+    }
+    private var taken: Set<String> {
+        var kinds = Set(home.routines.compactMap { $0.raw["kind"].string })
+        if home.routines.contains(where: { $0.at["type"].string == "sunset" }) { kinds.insert("porch") }
+        if home.routines.contains(where: { r in r.actions.contains { $0["target"].string == "h:all" && $0["level"].string == "off" } }) { kinds.insert("alloff") }
+        if home.routines.contains(where: { $0.name.lowercased().contains("wake") }) { kinds.insert("wakeup") }
+        return kinds
     }
     private func minutes(_ r: Routine) -> Int? { home.whenToday(r.at).map { Int($0.timeIntervalSince(Calendar.current.startOfDay(for: Date())) / 60) } }
+}
+
+/// Rows stacked in one white card, with hairlines between them
+struct GroupCard<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        VStack(spacing: 0) { content() }
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .shadow(color: .black.opacity(0.05), radius: 8, y: 4)
+    }
+}
+struct GroupDivider: View { var body: some View { Rectangle().fill(Theme.line).frame(height: 1).padding(.leading, 16) } }
+
+/// A routine as a row: a round mark for when it runs, its name, its days and time, and whether it is on
+struct RoutineRow: View {
+    @Environment(HomeStore.self) private var home
+    @Environment(Router.self) private var router
+    let routine: Routine
+
+    var body: some View {
+        let r = routine
+        let (symbol, fill, ink) = mark(r)
+        Button { router.open(.routine(r.id)) } label: {
+            HStack(spacing: 14) {
+                Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(ink)
+                    .frame(width: 32, height: 32).background(fill, in: Circle())
+                    .opacity(r.enabled ? 1 : 0.45)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(r.name).font(.ui(size: 16, .medium, relativeTo: .body)).foregroundStyle(r.enabled ? Theme.text1 : Theme.text3).lineLimit(1)
+                    Text(sub(r)).font(.ui(size: 13, relativeTo: .footnote)).foregroundStyle(Theme.text3).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Text(r.enabled ? (r.skipUntil != nil ? "Skipping" : "On") : "Off").font(.ui(size: 14)).foregroundStyle(Theme.text3)
+                Chevron()
+            }
+            .padding(.horizontal, 16).padding(.vertical, 14).contentShape(Rectangle())
+        }
+        .buttonStyle(Pressable())
+        .accessibilityHint("Opens this routine")
+    }
+
+    private func sub(_ r: Routine) -> String {
+        let days = HomeStore.daysText(r.days)
+        let t = r.at["type"].string
+        if t == "time" { return "\(days) · \(home.whenText(r.at))" }
+        if (r.at["offset_min"].int ?? 0) != 0 { return "\(days) · \(home.whenText(r.at))" }
+        return days
+    }
+
+    private func mark(_ r: Routine) -> (String, Color, Color) {
+        let t = r.at["type"].string
+        if t == "sunset" || t == "sunrise" { return (t == "sunset" ? "sunset.fill" : "sunrise.fill", Color(hex: 0xFF8A3D), .white) }
+        let off = r.actions.contains { $0["level"].string == "off" }
+        let m = Int(home.whenToday(r.at).map { $0.timeIntervalSince(Calendar.current.startOfDay(for: $0)) / 60 } ?? 720)
+        if off || m >= 21 * 60 || m < 4 * 60 { return ("moon.fill", Theme.ink, .white) }
+        return ("lightbulb.fill", Color(hex: 0xFFC94A), .white)
+    }
+}
+
+/// Today as a ribbon: night deep blue, dawn and dusk warm, day pale blue; a white dot for every routine; a line for now
+struct DayRibbon: View {
+    @Environment(HomeStore.self) private var home
+    @Environment(Router.self) private var router
+    let routines: [Routine]
+
+    var body: some View {
+        let rise = DayPhase.minutes(home.sun["sunrise"].string) ?? 420, set = DayPhase.minutes(home.sun["sunset"].string) ?? 1140
+        let start = Calendar.current.startOfDay(for: Date())
+        let f: (Int) -> Double = { Double(max(0, min(1440, $0))) / 1440 }
+        let night = Color(hex: 0x272A6B), dusk = Color(hex: 0xFF8A3D), sky = Color(hex: 0xBFE1FF)
+        VStack(spacing: 6) {
+            GeometryReader { g in
+                let w = g.size.width
+                ZStack(alignment: .leading) {
+                    Capsule().fill(LinearGradient(stops: [
+                        .init(color: night, location: 0),
+                        .init(color: night.mixed(with: dusk, 0.4), location: max(0, f(rise - 90))),
+                        .init(color: dusk, location: f(rise)),
+                        .init(color: sky, location: min(1, f(rise + 60))),
+                        .init(color: sky, location: max(0, f(set - 60))),
+                        .init(color: dusk, location: f(set)),
+                        .init(color: night.mixed(with: dusk, 0.3), location: min(1, f(set + 90))),
+                        .init(color: night, location: 1),
+                    ], startPoint: .leading, endPoint: .trailing))
+                    ForEach(routines) { r in
+                        if let at = home.whenToday(r.at) {
+                            let m = Int(at.timeIntervalSince(start) / 60)
+                            Button { router.open(.routine(r.id)) } label: {
+                                Circle().fill(.white).frame(width: 14, height: 14)
+                                    .overlay(Circle().strokeBorder(Theme.ink, lineWidth: 1.5))
+                                    .opacity(r.enabled ? 1 : 0.45)
+                                    .frame(width: 30, height: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .offset(x: w * f(m) - 15)
+                            .accessibilityLabel("\(r.name), \(home.whenText(r.at))").accessibilityHint("Opens this routine")
+                        }
+                    }
+                    TimelineView(.everyMinute) { ctx in
+                        let now = Int(ctx.date.timeIntervalSince(start) / 60)
+                        Capsule().fill(Theme.ink).frame(width: 2, height: 40).offset(x: w * f(now) - 1)
+                            .accessibilityLabel("Now, \(HomeStore.clock(ctx.date))")
+                    }
+                }
+                .frame(height: 28).frame(maxHeight: .infinity)
+            }
+            .frame(height: 42)
+            HStack {
+                Text("12 AM"); Spacer(); Text("Noon"); Spacer(); Text("12 AM")
+            }
+            .font(.ui(size: 11)).foregroundStyle(Theme.text3)
+            if let r = home.sun["sunrise"].string, let s = home.sun["sunset"].string {
+                Text("Sunrise \(HomeStore.clock(r)) · Sunset \(HomeStore.clock(s))").font(.ui(size: 12)).foregroundStyle(Theme.text2)
+            }
+        }
+        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 14)
+        .card(24)
+        .accessibilityElement(children: .contain)
+    }
 }
 
 extension HomeStore {
@@ -123,92 +303,6 @@ extension HomeStore {
     }
 }
 
-/// Today as a ribbon: night, the day between sunrise and sunset, a dot for every routine, and a line for now
-struct DayRibbon: View {
-    @Environment(HomeStore.self) private var home
-    @Environment(Router.self) private var router
-    @Environment(\.stage) private var stage
-    let routines: [Routine]
-
-    var body: some View {
-        let rise = DayPhase.minutes(home.sun["sunrise"].string), set = DayPhase.minutes(home.sun["sunset"].string)
-        let start = Calendar.current.startOfDay(for: Date())
-        VStack(alignment: .leading, spacing: 8) {
-            GeometryReader { g in
-                let w = g.size.width
-                let x: (Int) -> CGFloat = { m in w * CGFloat(max(0, min(1440, m))) / 1440 }
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Theme.nightWell)
-                    if let rise, let set, set > rise {
-                        Capsule().fill(LinearGradient(colors: [Theme.sunGold, Color(hex: 0xBFE1FF), Theme.sunGold], startPoint: .leading, endPoint: .trailing))
-                            .frame(width: x(set) - x(rise)).offset(x: x(rise))
-                    }
-                    ForEach(routines) { r in
-                        if let at = home.whenToday(r.at) {
-                            let m = Int(at.timeIntervalSince(start) / 60)
-                            Button { router.open(.routine(r.id)) } label: {
-                                Circle().fill(.white).frame(width: 12, height: 12)
-                                    .overlay(Circle().strokeBorder(stage.accent, lineWidth: 3))
-                                    .opacity(r.enabled ? 1 : 0.45)
-                                    .frame(width: 30, height: 44).contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .offset(x: x(m) - 15)
-                            .accessibilityLabel("\(r.name), \(home.whenText(r.at))").accessibilityHint("Opens this routine")
-                        }
-                    }
-                    TimelineView(.everyMinute) { ctx in
-                        let now = Int(ctx.date.timeIntervalSince(start) / 60)
-                        Capsule().fill(Theme.red).frame(width: 3, height: 34).offset(x: x(now) - 1.5)
-                            .accessibilityLabel("Now, \(HomeStore.clock(ctx.date))")
-                    }
-                }
-                .frame(height: 22).frame(maxHeight: .infinity)
-            }
-            .frame(height: 40)
-            HStack {
-                if let s = home.sun["sunrise"].string { Label(HomeStore.clock(s), systemImage: "sunrise.fill") }
-                Spacer()
-                Text("Today").fontWeight(.semibold)
-                Spacer()
-                if let s = home.sun["sunset"].string { Label(HomeStore.clock(s), systemImage: "sunset.fill") }
-            }
-            .font(.caption).foregroundStyle(Theme.text3).symbolRenderingMode(.hierarchical)
-        }
-        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 12)
-        .card(24)
-        .accessibilityElement(children: .contain)
-    }
-}
-
-struct RoutineCard: View {
-    @Environment(HomeStore.self) private var home
-    @Environment(Router.self) private var router
-    @Environment(\.stage) private var stage
-    let routine: Routine
-
-    var body: some View {
-        let r = routine
-        HStack(alignment: .center, spacing: 12) {
-            Button { router.open(.routine(r.id)) } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(home.whenText(r.at)).font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit().foregroundStyle(r.enabled ? Theme.text1 : Theme.text3)
-                    Text(r.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text2).lineLimit(1)
-                    Text(home.routineLine(r)).font(.footnote).foregroundStyle(Theme.text3).lineLimit(2).multilineTextAlignment(.leading)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(Pressable())
-            Toggle("", isOn: Binding(get: { r.enabled }, set: { v in Haptics.play("selection"); home.updateRoutine(r.id) { $0["enabled"] = .bool(v) } }))
-                .labelsHidden().tint(stage.accent)
-                .accessibilityLabel(r.name).accessibilityHint("Turns this routine on or off")
-        }
-        .padding(.leading, 18).padding(.trailing, 14).padding(.vertical, 14)
-        .card(24)
-    }
-}
-
 /// One routine, read as a sentence down the page: when, then what it does, then whether. An existing routine
 /// saves as it is changed; a new one is a draft until Save.
 struct RoutineView: View {
@@ -232,61 +326,68 @@ struct RoutineView: View {
             let type = r.at["type"].string ?? "time"
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    TextField(isDraft ? suggestedName(r) : "Name", text: $name).font(.title3.weight(.bold)).submitLabel(.done)
+                    TextField(isDraft ? suggestedName(r) : "Name", text: $name, axis: .vertical).font(.serif(36)).foregroundStyle(Theme.text1).submitLabel(.done)
                         .onSubmit { change { $0["name"] = .s(name) } }
-                        .padding(.horizontal, 18).frame(height: 56).card(22)
+                        .padding(.horizontal, 2)
 
                     section("When") {
-                        VStack(spacing: 14) {
+                        VStack(spacing: 12) {
                             GlassSegments(items: [("time", "Time", "clock"), ("sunrise", "Sunrise", "sunrise.fill"), ("sunset", "Sunset", "sunset.fill")], selection: type) { v in
                                 change { $0["at"] = v == "time" ? ["type": "time", "time": "07:00", "offset_min": 0] : ["type": .s(v), "offset_min": 0] }
                             }
                             if type == "time" {
                                 DatePicker("Time", selection: Binding(get: { ClockRow.date(r.at["time"].string ?? "07:00") }, set: { d in change { $0["at"]["time"] = .s(ClockRow.hm(d)) } }), displayedComponents: .hourAndMinute)
                                     .datePickerStyle(.wheel).labelsHidden().frame(height: 120).clipped()
+                                    .frame(maxWidth: .infinity).card(22)
                             } else if home.sun[type].isNull {
                                 Button { dismissAll(); router.section = .home; router.paths[.home] = [.settings, .whereHome] } label: {
-                                    Label("Set where your home is to use sunrise and sunset", systemImage: "location").font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
+                                    Label("Set where your home is to use sunrise and sunset", systemImage: "location").font(.ui(.subheadline, .semibold)).multilineTextAlignment(.leading)
                                 }
                             } else {
                                 let off = r.at["offset_min"].int ?? 0
-                                HStack(spacing: 12) {
+                                HStack(spacing: 8) {
                                     stepButton("minus", "Earlier") { change { $0["at"]["offset_min"] = .n(max(-180, off - 15)) } }
                                     VStack(spacing: 2) {
-                                        Text(off == 0 ? "At \(type)" : Words.capital(home.whenText(r.at))).font(.body.weight(.bold)).foregroundStyle(Theme.text1)
-                                            .contentTransition(.numericText()).animation(.snappy, value: off)
-                                        if let t = home.whenToday(r.at) { Text("Today that's \(HomeStore.clock(t))").font(.footnote).foregroundStyle(Theme.text3) }
+                                        Text(off == 0 ? "At \(type)" : Words.capital(home.whenText(r.at))).font(.ui(size: 15, .semibold)).foregroundStyle(Theme.text1)
+                                            .contentTransition(.numericText()).animation(.snappy, value: off).lineLimit(1).minimumScaleFactor(0.8)
+                                        if let t = home.whenToday(r.at) { Text("Today \(HomeStore.clock(t))").font(.ui(size: 12)).foregroundStyle(Theme.text3) }
                                     }
                                     .frame(maxWidth: .infinity)
                                     stepButton("plus", "Later") { change { $0["at"]["offset_min"] = .n(min(180, off + 15)) } }
                                 }
+                                .padding(8).card(22)
                             }
                             DaysPicker(days: r.days) { d in change { $0["days"] = .array(d.sorted().map { .n($0) }) } }
-                            Text(r.days.isEmpty ? "Pick at least 1 day" : HomeStore.daysText(r.days)).font(.footnote).foregroundStyle(r.days.isEmpty ? Theme.red : Theme.text3)
+                            if r.days.isEmpty { Text("Pick at least 1 day").font(.ui(.footnote)).foregroundStyle(Theme.red) }
                         }
-                        .padding(16).card(24)
                     }
 
-                    section("Do") {
+                    section("What") {
                         Button { editingWhat = true } label: {
-                            HStack {
-                                Text(r.actions.isEmpty ? "Choose what happens" : Words.imperative(home.describe(r.actions))).font(.body.weight(.semibold))
+                            HStack(spacing: 12) {
+                                Image(systemName: "lightbulb.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                                    .frame(width: 32, height: 32).background(Color(hex: 0xFF8A3D), in: Circle())
+                                Text(r.actions.isEmpty ? "Choose what happens" : Words.imperative(home.describe(r.actions))).font(.ui(size: 16, .medium, relativeTo: .body))
                                     .foregroundStyle(r.actions.isEmpty ? Theme.text3 : Theme.text1).multilineTextAlignment(.leading)
                                 Spacer(minLength: 8)
                                 Chevron()
                             }
-                            .padding(.horizontal, 18).padding(.vertical, 16).frame(minHeight: 60)
+                            .padding(.horizontal, 16).padding(.vertical, 14).frame(minHeight: 60)
+                            .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                            .shadow(color: .black.opacity(0.05), radius: 8, y: 4)
+                            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                         }
-                        .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 24, style: .continuous)))
+                        .buttonStyle(Pressable())
                     }
 
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Whether").sectionTitle().accessibilityAddTraits(.isHeader)
                         CardGroup {
-                            Toggle(isOn: Binding(get: { r.enabled }, set: { v in change { $0["enabled"] = .bool(v) } })) { Text("On").font(.body.weight(.semibold)).foregroundStyle(Theme.text1) }
+                            Toggle(isOn: Binding(get: { r.enabled }, set: { v in change { $0["enabled"] = .bool(v) } })) { Text("On").font(.ui(.body, .semibold)).foregroundStyle(Theme.text1) }
                                 .padding(.horizontal, 16).padding(.vertical, 10)
                             Hairline(inset: 16)
                             HStack {
-                                Text("Only if").font(.body.weight(.semibold)).foregroundStyle(Theme.text1)
+                                Text("Only if").font(.ui(.body, .semibold)).foregroundStyle(Theme.text1)
                                 Spacer()
                                 Picker("Only if", selection: Binding(get: { r.raw["only_if"].string ?? "" }, set: { v in change { $0["only_if"] = v.isEmpty ? .null : .s(v) } })) {
                                     Text("Always").tag(""); Text("Something is on").tag("any_on"); Text("Everything is off").tag("all_off")
@@ -294,22 +395,22 @@ struct RoutineView: View {
                                 .labelsHidden()
                             }
                             .padding(.horizontal, 16).padding(.vertical, 6)
-                            if !isDraft {
-                                Hairline(inset: 16)
-                                Toggle(isOn: Binding(get: { r.skipUntil != nil }, set: { home.skipNext(r, $0) })) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("Skip next run").font(.body.weight(.semibold)).foregroundStyle(Theme.text1)
-                                        if r.skipUntil != nil, let next = home.nextRun(r.id) {
-                                            Text("Back on \(next.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))").font(.footnote).foregroundStyle(Theme.text3)
-                                        }
-                                    }
-                                }
-                                .padding(.horizontal, 16).padding(.vertical, 10)
-                            }
                         }
                         .tint(stage.accent)
-                        if r.raw["only_if"].string == "any_on" { Text("Skips the run when every light is off.").font(.footnote).foregroundStyle(Theme.text3).padding(.leading, 4) }
-                        if r.raw["only_if"].string == "all_off" { Text("Skips the run when any light is on.").font(.footnote).foregroundStyle(Theme.text3).padding(.leading, 4) }
+                        if r.raw["only_if"].string == "any_on" { Text("Skips the run when every light is off.").font(.ui(.footnote)).foregroundStyle(Theme.text3).padding(.leading, 4) }
+                        if r.raw["only_if"].string == "all_off" { Text("Skips the run when any light is on.").font(.ui(.footnote)).foregroundStyle(Theme.text3).padding(.leading, 4) }
+                        if !isDraft {
+                            Button { home.skipNext(r, r.skipUntil == nil) } label: {
+                                VStack(spacing: 2) {
+                                    Text(r.skipUntil == nil ? "Skip next run" : "Stop skipping").font(.ui(size: 15, .semibold)).foregroundStyle(Theme.text1)
+                                    if r.skipUntil != nil, let next = home.nextRun(r.id) {
+                                        Text("Back on \(next.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))").font(.ui(.footnote)).foregroundStyle(Theme.text3)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity).padding(.vertical, 12).contentShape(Rectangle())
+                            }
+                            .buttonStyle(Pressable())
+                        }
                     }
                 }
                 .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 32)
@@ -317,7 +418,7 @@ struct RoutineView: View {
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            .modifier(RoutineChrome(title: isDraft ? "New routine" : r.name, draft: isDraft))
+            .modifier(RoutineChrome(title: isDraft ? "New routine" : "Routine", draft: isDraft))
             .toolbar {
                 if isDraft {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { if changed { confirmDiscard = true } else { router.routineDraft = nil; dismiss() } } }
@@ -391,8 +492,8 @@ struct RoutineView: View {
     }
     private func stepButton(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.body.weight(.bold)).foregroundStyle(stage.accent)
-                .frame(width: 48, height: 48).background(stage.accent.opacity(0.12), in: Circle())
+            Text(symbol == "minus" ? "− 15 min" : "+ 15 min").font(.ui(size: 13, .semibold)).foregroundStyle(Theme.text1)
+                .padding(.horizontal, 14).frame(height: 40).background(Color.white, in: Capsule())
         }
         .buttonStyle(Pressable()).buttonRepeatBehavior(.enabled).accessibilityLabel(label)
     }
@@ -424,7 +525,7 @@ struct DaysPicker: View {
                     var s = Set(days); if on { s.remove(d) } else { s.insert(d) }
                     onChange(Array(s))
                 } label: {
-                    Text(["S", "M", "T", "W", "T", "F", "S"][d]).font(.subheadline.weight(.bold))
+                    Text(["S", "M", "T", "W", "T", "F", "S"][d]).font(.ui(.subheadline, .bold))
                         .foregroundStyle(on ? stage.accent.ink : Theme.text2)
                         .frame(maxWidth: .infinity, minHeight: 40)
                 }
@@ -449,8 +550,8 @@ struct RemotesList: View {
         if home.remotes.isEmpty {
             VStack(spacing: 12) {
                 Image(systemName: "av.remote").font(.system(size: 36)).foregroundStyle(Theme.text4)
-                Text("No remotes").font(.headline).foregroundStyle(Theme.text1)
-                Text("Pico remotes paired with your bridge show up here.").font(.subheadline).foregroundStyle(Theme.text3).multilineTextAlignment(.center)
+                Text("No remotes").font(.ui(.headline)).foregroundStyle(Theme.text1)
+                Text("Pico remotes paired with your bridge show up here.").font(.ui(.subheadline)).foregroundStyle(Theme.text3).multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity).padding(.top, 50)
         }
@@ -460,9 +561,9 @@ struct RemotesList: View {
                     VStack(alignment: .leading, spacing: 10) {
                         PicoDrawing(remote: r, small: true).frame(height: 96).frame(maxWidth: .infinity)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(r.name).font(.subheadline.weight(.bold)).foregroundStyle(Theme.text1).lineLimit(1)
-                            Text(home.roomName(home.roomId(of: r))).font(.caption).foregroundStyle(Theme.text3).lineLimit(1)
-                            Text(home.remoteLine(r)).font(.caption).foregroundStyle(Theme.text3).lineLimit(1)
+                            Text(r.name).font(.ui(.subheadline, .bold)).foregroundStyle(Theme.text1).lineLimit(1)
+                            Text(home.roomName(home.roomId(of: r))).font(.ui(.caption)).foregroundStyle(Theme.text3).lineLimit(1)
+                            Text(home.remoteLine(r)).font(.ui(.caption)).foregroundStyle(Theme.text3).lineLimit(1)
                         }
                     }
                     .padding(14)
@@ -523,8 +624,8 @@ struct PicoDrawing: View {
                         }
                         .shadow(color: isLit ? stage.accent.opacity(0.8) : .black.opacity(0.25), radius: isLit ? 8 : 1.5, y: isLit ? 0 : 1.5)
                         if !small {
-                            if raise { Image(systemName: label == "Raise" ? "chevron.up" : "chevron.down").font(.footnote.weight(.bold)).foregroundStyle(isLit ? stage.accent.ink : Color(hex: 0x6B716F)) }
-                            else if !round { Text(label).font(.footnote.weight(.semibold)).foregroundStyle(isLit ? stage.accent.ink : Color(hex: 0x3D4341)) }
+                            if raise { Image(systemName: label == "Raise" ? "chevron.up" : "chevron.down").font(.ui(.footnote, .bold)).foregroundStyle(isLit ? stage.accent.ink : Color(hex: 0x6B716F)) }
+                            else if !round { Text(label).font(.ui(.footnote, .semibold)).foregroundStyle(isLit ? stage.accent.ink : Color(hex: 0x3D4341)) }
                         }
                     }
                     .scaleEffect(isLit ? 0.94 : 1)
@@ -573,8 +674,8 @@ struct RemoteView: View {
             ScrollView {
                 VStack(spacing: 22) {
                     VStack(spacing: 4) {
-                        Text(Pico.modelNames[r.type] ?? "Remote").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text2)
-                        Text(home.roomName(home.roomId(of: r))).font(.footnote).foregroundStyle(Theme.text3)
+                        Text(Pico.modelNames[r.type] ?? "Remote").font(.ui(.subheadline, .semibold)).foregroundStyle(Theme.text2)
+                        Text(home.roomName(home.roomId(of: r))).font(.ui(.footnote)).foregroundStyle(Theme.text3)
                     }
                     PicoDrawing(remote: r, selected: key, lit: lit) { k in key = k; Haptics.play("selection") }
                     if let k = key {
@@ -587,8 +688,8 @@ struct RemoteView: View {
                                     Button { editing = Edit(key: k, gesture: g.0) } label: {
                                         HStack(spacing: 12) {
                                             VStack(alignment: .leading, spacing: 2) {
-                                                Text(g.1).font(.body.weight(.semibold)).foregroundStyle(Theme.text1)
-                                                Text(line.text).font(.footnote).foregroundStyle(line.set ? Theme.text2 : Theme.text3).lineLimit(3).multilineTextAlignment(.leading)
+                                                Text(g.1).font(.ui(.body, .semibold)).foregroundStyle(Theme.text1)
+                                                Text(line.text).font(.ui(.footnote)).foregroundStyle(line.set ? Theme.text2 : Theme.text3).lineLimit(3).multilineTextAlignment(.leading)
                                             }
                                             Spacer(minLength: 8)
                                             Chevron()
@@ -603,7 +704,7 @@ struct RemoteView: View {
                         .transition(.opacity.combined(with: .offset(y: 8)))
                         .id(k)
                     } else {
-                        Text("Press a button on the remote, or tap one here.").font(.subheadline).foregroundStyle(Theme.text3).multilineTextAlignment(.center).padding(.horizontal, 24)
+                        Text("Press a button on the remote, or tap one here.").font(.ui(.subheadline)).foregroundStyle(Theme.text3).multilineTextAlignment(.center).padding(.horizontal, 24)
                     }
                 }
                 .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 32)
@@ -697,7 +798,7 @@ struct ActivityView: View {
             LazyVStack(alignment: .leading, spacing: 18) {
                 GlassSegments(items: [("all", "All", nil), ("remotes", "Remotes", nil), ("routines", "Routines", nil), ("app", "App", nil)], selection: filter, height: 38) { filter = $0 }
                 if items.isEmpty {
-                    Text(filter == "all" ? "Nothing yet" : "Nothing from \(filter == "app" ? "the app" : filter) yet").font(.subheadline).foregroundStyle(Theme.text3)
+                    Text(filter == "all" ? "Nothing yet" : "Nothing from \(filter == "app" ? "the app" : filter) yet").font(.ui(.subheadline)).foregroundStyle(Theme.text3)
                         .frame(maxWidth: .infinity).padding(.top, 40)
                 }
                 ForEach(days, id: \.key) { day, list in
@@ -708,13 +809,13 @@ struct ActivityView: View {
                             ForEach(Array(list.enumerated()), id: \.element.0) { i, row in
                                 if i > 0 { Hairline(inset: 56) }
                                 HStack(spacing: 12) {
-                                    Image(systemName: row.2.icon).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text2).frame(width: 28)
+                                    Image(systemName: row.2.icon).font(.ui(.subheadline, .semibold)).foregroundStyle(Theme.text2).frame(width: 28)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(row.2.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text1)
-                                        if let s = row.2.sub { Text(s).font(.footnote).foregroundStyle(Theme.text3) }
+                                        Text(row.2.title).font(.ui(.subheadline, .medium)).foregroundStyle(Theme.text1)
+                                        if let s = row.2.sub { Text(s).font(.ui(.footnote)).foregroundStyle(Theme.text3) }
                                     }
                                     Spacer(minLength: 8)
-                                    Text(HomeStore.clock(row.1)).font(.footnote).monospacedDigit().foregroundStyle(Theme.text3)
+                                    Text(HomeStore.clock(row.1)).font(.ui(.footnote)).monospacedDigit().foregroundStyle(Theme.text3)
                                 }
                                 .padding(.horizontal, 16).padding(.vertical, 12)
                             }

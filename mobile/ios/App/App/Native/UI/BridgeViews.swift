@@ -57,7 +57,7 @@ private struct FindSection: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(b["name"].string ?? noun).foregroundStyle(Theme.text1)
-                            Text(b["host"].string ?? "").font(.footnote).foregroundStyle(Theme.text3)
+                            Text(b["host"].string ?? "").font(.ui(.footnote)).foregroundStyle(Theme.text3)
                         }
                         Spacer(); Chevron()
                     }
@@ -161,7 +161,7 @@ struct NanoleafView: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(d["name"].string ?? "Nanoleaf").foregroundStyle(Theme.text1)
-                                Text([d["model"].string, d["host"].string, d["error"].string.flatMap { $0.isEmpty ? nil : "Not reachable: \($0)" }].compactMap { $0 }.joined(separator: " · ")).font(.footnote).foregroundStyle(Theme.text3)
+                                Text([d["model"].string, d["host"].string, d["error"].string.flatMap { $0.isEmpty ? nil : "Not reachable: \($0)" }].compactMap { $0 }.joined(separator: " · ")).font(.ui(.footnote)).foregroundStyle(Theme.text3)
                             }
                             Spacer()
                             Button("Forget") { forgetting = d }.buttonStyle(.borderless).tint(.red)
@@ -278,7 +278,7 @@ struct AddDeviceView: View {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(HomeStore.addTypeName(h["device_type"].string)).foregroundStyle(Theme.text1)
-                                        Text([h["model"].string, h["serial"].string.map { "serial \($0)" }].compactMap { $0 }.joined(separator: " · ")).font(.footnote).foregroundStyle(Theme.text3)
+                                        Text([h["model"].string, h["serial"].string.map { "serial \($0)" }].compactMap { $0 }.joined(separator: " · ")).font(.ui(.footnote)).foregroundStyle(Theme.text3)
                                     }
                                     Spacer(); Chevron()
                                 }

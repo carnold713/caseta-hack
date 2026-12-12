@@ -34,14 +34,14 @@ struct NightstandView: View {
             VStack(spacing: 14) {
                 TimelineView(.periodic(from: .now, by: 30)) { ctx in
                     Text(ctx.date.formatted(date: .omitted, time: .shortened))
-                        .font(.system(size: 72, weight: .ultraLight, design: .rounded))
+                        .font(.serif(72))
                         .foregroundStyle(Color(hex: 0x8A4B20))
                 }
-                Text(line).font(.footnote).monospacedDigit().foregroundStyle(Color(hex: 0x5A3418)).contentTransition(.numericText())
+                Text(line).font(.ui(.footnote)).monospacedDigit().foregroundStyle(Color(hex: 0x5A3418)).contentTransition(.numericText())
             }
             VStack {
                 Spacer()
-                Text("Swipe down from the top to leave").font(.caption).foregroundStyle(Color(hex: 0x3A2210)).padding(.bottom, 24)
+                Text("Swipe down from the top to leave").font(.ui(.caption)).foregroundStyle(Color(hex: 0x3A2210)).padding(.bottom, 24)
             }
         }
         .contentShape(Rectangle())
@@ -116,20 +116,20 @@ struct SignInView: View {
                         .onSubmit { if ready { go() } }
                 }
                 .background(.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                if let error { Text(error).font(.footnote.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 4) }
+                if let error { Text(error).font(.ui(.footnote, .semibold)).foregroundStyle(.white).padding(.horizontal, 4) }
                 Button(action: go) {
-                    Text(busy ? "Signing in…" : "Sign in").font(.headline)
+                    Text(busy ? "Signing in…" : "Sign in").font(.ui(.headline))
                         .foregroundStyle(Theme.blue).frame(maxWidth: .infinity, minHeight: 56)
                         .background(.white.opacity(ready ? 1 : 0.45), in: Capsule())
                 }
                 .buttonStyle(Pressable()).disabled(!ready)
                 Button { withAnimation(.snappy(duration: 0.2)) { help.toggle() } } label: {
-                    Text("Where do I find this?").font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.9))
+                    Text("Where do I find this?").font(.ui(.subheadline, .semibold)).foregroundStyle(.white.opacity(0.9))
                 }
                 .padding(.horizontal, 4).padding(.top, 4)
                 if help {
                     Text("The hub address and password were chosen when your hub was set up. They're in the notes from that setup.")
-                        .font(.subheadline).foregroundStyle(.white.opacity(0.85)).padding(.horizontal, 4).transition(.opacity)
+                        .font(.ui(.subheadline)).foregroundStyle(.white.opacity(0.85)).padding(.horizontal, 4).transition(.opacity)
                 }
             }
             .padding(.horizontal, 24)

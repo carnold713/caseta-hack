@@ -10,49 +10,53 @@ struct SettingsView: View {
     var body: some View {
         let s = home.settings
         Form {
-            Section("Home") {
-                LabeledContent("Name") {
-                    TextField("Home", text: $homeName).multilineTextAlignment(.trailing).submitLabel(.done)
+            Section {
+                LabeledContent("Home name") {
+                    TextField("Home", text: $homeName).multilineTextAlignment(.trailing).submitLabel(.done).foregroundStyle(Theme.text3)
                         .onSubmit { home.setSetting("home_name", .s(homeName.trimmingCharacters(in: .whitespaces))) }
                 }
-                NavRow("Rooms", Words.count(home.filingRooms.count, "room"), .roomsManage)
-                NavRow("Lights & devices", Words.count(home.controllable.count + home.remotes.count, "device"), .devices)
+                NavRow("Rooms", "\(home.filingRooms.count)", .roomsManage)
+                NavRow("Devices", "\(Words.count(home.controllable.count, "light")) · \(Words.count(home.remotes.count, "remote"))", .devices)
                 NavRow("Light sets", home.lightSets.isEmpty ? "None" : "\(home.lightSets.count)", .lightSets)
                 NavRow("Location", s["location"]["name"].string.flatMap { $0.isEmpty ? nil : $0 } ?? (s["location"].isNull ? "Not set" : "Saved"), .whereHome)
-            }
-            Section("Day & night") {
-                NavRow("Follow the day", follows, .followDay)
-                NavRow("Evening wind-down", s["adaptive"]["enabled"].bool == true ? "On" : "Off", .windDown)
-                NavRow("Night hours", "\(HomeStore.clock(s["night_start"].string ?? "22:30")) to \(HomeStore.clock(s["night_end"].string ?? "06:30"))", .evening)
-                NavRow("Nightstand", nil, .nightstandSetup)
+            } header: {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Settings").font(.serif(44)).foregroundStyle(Theme.text1).padding(.top, 4)
+                    SettingsHead("Your home")
+                }
             }
             Section {
-                NavRow("Lights come on at", "\(s["group_on_level"].int ?? 100)%", .defaults)
-            } header: { Text("Defaults") }
-            Section("Connections") {
-                LabeledContent("Status") { HStack(spacing: 8) { ConnDot(); Text(home.connText).foregroundStyle(Theme.text3) } }
+                NavRow("Turning on", "\(s["group_on_level"].int ?? 100)% · \(fadeWord)", .defaults)
+                NavRow("Follow the day", follows, .followDay)
+                NavRow("Evening wind-down", s["adaptive"]["enabled"].bool == true ? "On" : "Off", .windDown)
+                NavRow("Night hours", "\(HomeStore.clock(s["night_start"].string ?? "22:30"))–\(HomeStore.clock(s["night_end"].string ?? "06:30"))", .evening)
+                NavRow("Nightstand", nil, .nightstandSetup)
+            } header: { SettingsHead("How lights behave") }
+            Section {
+                LabeledContent("Status") { HStack(spacing: 8) { ConnDot(); Text(home.connText).foregroundStyle(Theme.text1) } }
+                NavRow("Add a device", nil, .addDevice)
                 NavRow("Lutron bridge", lutronLine, .lutron)
                 NavRow("Philips Hue", home.agentInfo["hue"]["paired"].bool == true ? "Connected" : "Not set up", .hue)
                 NavRow("Nanoleaf", nanoleafLine, .nanoleaf)
-                NavRow("Add a Lutron device", nil, .addDevice)
                 NavRow("Home connector", home.agentInfo.isNull ? "Offline" : "Online", .connector)
-            }
+            } header: { SettingsHead("Connections") }
             Section {
-                NavRow("Remote press timing", nil, .timing)
                 NavRow("Back up and restore", nil, .backup)
-                NavRow("Activity", nil, .activity)
-                Button("Sign out", role: .destructive) { confirmSignOut = true }
-            } header: { Text("App") } footer: {
+                Button("Sign out", role: .destructive) { confirmSignOut = true }.foregroundStyle(Theme.red)
+            } header: { SettingsHead("App") } footer: {
                 Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
             }
         }
-        .setupPage("Settings")
+        .setupPage("")
         .onAppear { homeName = home.homeName }
         .confirmationDialog("Sign out of your hub?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { home.signOut() }
         } message: { Text("Your home keeps running. This phone forgets how to reach it.") }
     }
 
+    private var fadeWord: String {
+        switch home.settings["default_fade"].double ?? 0.5 { case 0: return "instant"; case ...0.6: return "quick fade"; case ...1.5: return "soft fade"; default: return "slow fade" }
+    }
     private var follows: String {
         let n = home.followIds.filter { home.dev($0) != nil }.count
         return n == 0 ? "Off" : Words.count(n, "light")
@@ -64,6 +68,13 @@ struct SettingsView: View {
         let n = home.agentInfo["nanoleaf"]["devices"].array.count
         return n == 0 ? "Not set up" : "\(n) connected"
     }
+}
+
+/// A settings group's heading: dark, sentence case, not shouted
+struct SettingsHead: View {
+    let title: String
+    init(_ title: String) { self.title = title }
+    var body: some View { Text(title).font(.ui(size: 15, .medium)).foregroundStyle(Theme.text1).textCase(nil).padding(.leading, -4) }
 }
 
 /// A settings line that opens a page: what it is, and where it stands now
@@ -133,50 +144,105 @@ struct NightstandSetupView: View {
     }
 }
 
-/// Every light, fan, shade and remote, by room: open one, or hide what the app shouldn't show
+/// Every light, fan and shade, or every remote, by room: open one, or hide what the app shouldn't show
 struct DevicesView: View {
     @Environment(HomeStore.self) private var home
     @Environment(Router.self) private var router
+    @State private var tab = "lights"
+    @State private var moving: String?
+    @State private var pressed: String?
     var body: some View {
-        List {
-            ForEach(home.rooms) { r in
-                let ds = home.roomDevices(r.id) + home.remotes.filter { home.roomId(of: $0) == r.id }
-                if !ds.isEmpty {
-                    SwiftUI.Section(r.id == "none" ? "No room" : r.name) {
-                        ForEach(ds) { d in
-                            Button { router.open(d.domain == "pico" ? .remote(d.id) : .light(d.id)) } label: {
-                                HStack { Image(systemName: d.symbol).foregroundStyle(Theme.text2).frame(width: 28); Text(d.name).foregroundStyle(Theme.text1); Spacer(); Chevron() }
-                                    .contentShape(Rectangle())
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                GlassSegments(items: [("lights", "Lights", nil), ("remotes", "Remotes", nil)], selection: tab) { v in withAnimation(.snappy(duration: 0.25)) { tab = v } }
+                    .padding(.bottom, 6)
+                ForEach(home.rooms) { r in
+                    let ds = tab == "lights" ? home.roomDevices(r.id) : home.remotes.filter { home.roomId(of: $0) == r.id }
+                    if !ds.isEmpty {
+                        SettingsHead(r.id == "none" ? "No room" : r.name).padding(.leading, 6).padding(.top, 6)
+                        GroupCard {
+                            ForEach(ds) { d in
+                                row(d)
+                                if d.id != ds.last?.id { GroupDivider() }
                             }
-                            .buttonStyle(.plain)
-                            .listRowBackground(Theme.surface)
-                            .swipeActions {
-                                Button("Hide") { home.setHidden(d.id, true) }.tint(.gray)
-                                Button("Settings") { router.open(.deviceInfo(d.id)) }.tint(Theme.blue)
-                            }
-                            .contextMenu {
-                                Button("Device settings", systemImage: "slider.horizontal.3") { router.open(.deviceInfo(d.id)) }
-                                Button("Hide", systemImage: "eye.slash") { home.setHidden(d.id, true) }
+                        }
+                    }
+                }
+                if tab == "remotes" {
+                    if home.remotes.isEmpty {
+                        Text("Pico remotes paired with your bridge show up here.").font(.ui(.subheadline)).foregroundStyle(Theme.text3).padding(.horizontal, 6)
+                    } else {
+                        Text("Press a real remote and its row lights up.").font(.ui(size: 13)).foregroundStyle(Theme.text3).padding(.horizontal, 6)
+                    }
+                    GroupCard {
+                        Button { router.open(.timing) } label: {
+                            HStack { Text("Press timing").font(.ui(size: 15)).foregroundStyle(Theme.text1); Spacer(); Chevron() }
+                                .padding(.horizontal, 16).frame(minHeight: 54).contentShape(Rectangle())
+                        }
+                        .buttonStyle(Pressable())
+                    }
+                    .padding(.top, 6)
+                } else {
+                    let hidden = home.settings["hidden_devices"].strings
+                    if !hidden.isEmpty {
+                        SettingsHead("Hidden").padding(.leading, 6).padding(.top, 6)
+                        GroupCard {
+                            ForEach(hidden, id: \.self) { id in
+                                HStack(spacing: 12) {
+                                    Image(systemName: "lightbulb").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text3)
+                                        .frame(width: 32, height: 32).background(Theme.inset, in: Circle())
+                                    Text(home.anyDevice(id)?.name ?? id).font(.ui(size: 15)).foregroundStyle(Theme.text3)
+                                    Spacer()
+                                    Button("Show") { home.setHidden(id, false) }.font(.ui(size: 14, .semibold)).foregroundStyle(Theme.text1)
+                                }
+                                .padding(.horizontal, 16).frame(minHeight: 54)
+                                if id != hidden.last { GroupDivider() }
                             }
                         }
                     }
                 }
             }
-            let hidden = home.settings["hidden_devices"].strings
-            if !hidden.isEmpty {
-                SwiftUI.Section("Hidden") {
-                    ForEach(hidden, id: \.self) { id in
-                        HStack {
-                            Text(home.anyDevice(id)?.name ?? id).foregroundStyle(Theme.text3)
-                            Spacer()
-                            Button("Show") { home.setHidden(id, false) }.buttonStyle(.borderless)
-                        }
-                        .listRowBackground(Theme.surface)
-                    }
-                }
-            }
+            .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 32)
+            .frame(maxWidth: 640).frame(maxWidth: .infinity)
         }
-        .setupPage("Lights & devices")
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { router.open(.addDevice) } label: { BarIcon("plus") }.accessibilityLabel("Add a Lutron device") } }
+        .scrollIndicators(.hidden)
+        .pushedSheet("Devices")
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { router.open(.addDevice) } label: { BarIcon("plus") }.accessibilityLabel("Add a device") } }
+        .onAppear { if let t = router.devicesTab { tab = t; router.devicesTab = nil } }
+        .sheet(item: Binding(get: { moving.map { MovingId(id: $0) } }, set: { moving = $0?.id })) { m in MoveSheet(deviceId: m.id) }
+        .onChange(of: home.live) { _, live in
+            guard let last = live.max(by: { $0.value < $1.value }), Date().timeIntervalSince(last.value) < 1.5 else { return }
+            let id = String(last.key.split(separator: "/").first ?? "")
+            withAnimation(.snappy) { pressed = id }
+            Task { try? await Task.sleep(for: .seconds(1.4)); if pressed == id { withAnimation(.snappy) { pressed = nil } } }
+        }
+    }
+
+    private func row(_ d: Device) -> some View {
+        let remote = d.domain == "pico"
+        let (fill, ink): (Color, Color) = remote ? (Theme.inset, Theme.text1) : d.domain == "fan" || d.domain == "cover" ? (Theme.blue, .white) : (home.isOn(d.id) ? Color(hex: 0xFF8A3D) : Color(hex: 0xFFC94A), .white)
+        return Button { router.open(remote ? .remote(d.id) : .light(d.id)) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: remote ? "av.remote" : DeviceTile.symbol(d)).font(.system(size: 13, weight: .semibold)).foregroundStyle(ink)
+                    .frame(width: 32, height: 32).background(fill, in: Circle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(d.name).font(.ui(size: 15)).foregroundStyle(Theme.text1)
+                    if remote { Text(home.remoteLine(d)).font(.ui(size: 12)).foregroundStyle(Theme.text3).lineLimit(1) }
+                }
+                Spacer(minLength: 8)
+                Chevron()
+            }
+            .padding(.horizontal, 16).padding(.vertical, remote ? 12 : 0).frame(minHeight: 56)
+            .background(pressed == d.id ? Theme.blue.opacity(0.12) : .clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(Pressable())
+        .contextMenu {
+            Button("Device settings", systemImage: "slider.horizontal.3") { router.open(.deviceInfo(d.id)) }
+            if !remote { Button("Move to…", systemImage: "arrow.right.square") { moving = d.id } }
+            Button("Hide", systemImage: "eye.slash") { home.setHidden(d.id, true) }
+        }
     }
 }
+
+struct MovingId: Identifiable { let id: String }
