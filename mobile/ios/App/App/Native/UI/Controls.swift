@@ -64,9 +64,11 @@ struct Slab<Label: View>: View {
             .contentShape(shape)
             .onTapGesture { onTap?() }
             .gesture(SidewaysPan(enabled: draggable, onMove: { p in
-                guard let x0 = startX else {
-                    startX = p.x; startValue = value; lastTick = value / 10
-                    onBegin(); Haptics.play("light"); drag = value
+                guard let x0 = startX else { startX = p.x; startValue = value; lastTick = value / 10; return }
+                // a finger that wobbles a little is still a tap: the level moves only once it has really gone sideways
+                if drag == nil {
+                    guard abs(p.x - x0) > 14 else { return }
+                    startX = p.x; onBegin(); Haptics.play("light"); drag = value
                     return
                 }
                 move(Double(startValue) + Double((p.x - x0) / max(1, g.size.width)) * 100)
@@ -85,8 +87,9 @@ struct Slab<Label: View>: View {
         if live { onChange(n) }
     }
     private func finish() {
+        let began = startX != nil
         startX = nil
-        guard let n = drag else { return }
+        guard let n = drag else { if began { onTap?() }; return }
         if !live { onChange(n) }
         onEnd(n)
         // hold the number where the finger left it until the lights report in
@@ -363,8 +366,8 @@ struct PowerPuck: View {
 
 // ================================================================ a device as a tile
 /// A light, fan or shade as a tile: a white card that fills from the left with a pale wash of its light as far as it
-/// is bright. Tap it (or its icon) to switch it, drag it sideways to dim it. Hold it to open it, favorite it or
-/// move it. No switches on tiles.
+/// is bright. Tap it to open the light, tap its icon to switch it, drag it sideways to dim it. Hold it to favorite
+/// it or move it. No switches on tiles.
 struct DeviceTile: View {
     @Environment(HomeStore.self) private var home
     @Environment(Router.self) private var router
@@ -399,10 +402,7 @@ struct DeviceTile: View {
                  default: home.setLevel(d.id, n)
                  }
              },
-             onTap: {
-                 // a tap never moves a shade by accident
-                 if d.domain == "cover" { router.open(.light(d.id)) } else { home.toggleLight(d.id) }
-             },
+             onTap: { router.open(.light(d.id)) },
              track: Theme.card, fillInk: Theme.text1) { shown, _, _ in
             let lit = shown > 0 || (d.domain == "switch" && on)
             VStack(alignment: .leading, spacing: 0) {
@@ -415,6 +415,9 @@ struct DeviceTile: View {
                     .foregroundStyle(lit ? fill.heroDeep.ink : Theme.text3)
                     .frame(width: 36, height: 36)
                     .background(lit ? fill.heroVivid : Theme.inset, in: Circle())
+                    // the icon is the switch (a shade opens instead, so a tap never moves it by accident)
+                    .padding(6).contentShape(Circle()).padding(-6)
+                    .onTapGesture { if d.domain == "cover" { router.open(.light(d.id)) } else { home.toggleLight(d.id) } }
                     Spacer(minLength: 4)
                     HStack(spacing: 4) {
                         if home.timerOn(device: d.id) != nil { Image(systemName: "timer").font(.system(size: 11, weight: .semibold)) }
@@ -446,14 +449,14 @@ struct DeviceTile: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(d.name)
         .accessibilityValue(DeviceTile.value(d, shown: level, on: on, home: home))
-        .accessibilityHint(d.domain == "cover" ? "Double tap to open." : "Double tap to turn on or off. Swipe up or down to dim.")
+        .accessibilityHint(d.domain == "cover" ? "Double tap to open." : "Double tap to open. Swipe up or down to dim.")
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { if d.domain == "cover" { router.open(.light(d.id)) } else { home.toggleLight(d.id) } }
+        .accessibilityAction { router.open(.light(d.id)) }
         .accessibilityAdjustableAction { dir in
             guard d.domain == "light" else { return }
             home.setLevel(d.id, max(0, min(100, home.level(d.id) + (dir == .increment ? 10 : -10))))
         }
-        .accessibilityAction(named: "Open") { router.open(.light(d.id)) }
+        .accessibilityAction(named: on ? "Turn off" : "Turn on") { home.toggleLight(d.id) }
     }
 
     static func value(_ d: Device, shown: Int, on: Bool, home: HomeStore) -> String {
