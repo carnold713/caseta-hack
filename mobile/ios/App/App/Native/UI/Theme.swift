@@ -106,7 +106,9 @@ extension View {
     /// The page as a white sheet with round shoulders, running to the bottom of the screen
     func sheetBody() -> some View { modifier(SheetBody()) }
     /// A page opened from another: the sheet under the system's bar, on the stage's color, its title in the stage's ink
-    func pushedSheet(_ title: String) -> some View { modifier(PushedSheet(title: title)) }
+    func pushedSheet(_ title: String, scrolled: String? = nil) -> some View { modifier(PushedSheet(title: title, scrolledTitle: scrolled)) }
+    /// A tab's own page: its big title scrolls away, and a bar in the page's wash with the title slides in for it
+    func stageBar(_ title: String) -> some View { modifier(StageBar(title: title)) }
     /// A list keeps its right margin beside the system's vertical bar, where the system would otherwise run its rows to the edge
     func besideBar() -> some View { modifier(BesideBar()) }
     func sectionTitle() -> some View {
@@ -205,14 +207,56 @@ private struct PushedSheet: ViewModifier {
     @Environment(\.stage) private var stage
     @Environment(\.canopy) private var canopy
     let title: String
+    var scrolledTitle: String? = nil
+    @State private var scrolled = false
     func body(content: Content) -> some View {
         content
             .scrollContentBackground(.hidden)
             .background { if canopy == nil { stage.fade.ignoresSafeArea() } }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar {
+                if title.isEmpty, let s = scrolledTitle {
+                    ToolbarItem(placement: .principal) {
+                        Text(s).font(.ui(size: 17, .semibold, relativeTo: .headline)).foregroundStyle(stage.ink).opacity(scrolled ? 1 : 0)
+                    }
+                }
+            }
+            // scrolled, the bar fills with the page's wash so the title and buttons stay clear of the rows under them
+            .toolbarBackground(scrolled ? .visible : .hidden, for: .navigationBar)
+            .toolbarBackground(stage.sheet, for: .navigationBar)
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 20 } action: { _, v in
+                withAnimation(.easeOut(duration: 0.2)) { scrolled = v }
+            }
             .toolbarColorScheme(stage.dark ? .dark : .light, for: .navigationBar)
+    }
+}
+
+private struct StageBar: ViewModifier {
+    @Environment(\.stage) private var stage
+    let title: String
+    @State private var scrolled = false
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 56 } action: { _, v in
+                withAnimation(.easeOut(duration: 0.2)) { scrolled = v }
+            }
+            .overlay(alignment: .top) {
+                GeometryReader { g in
+                    VStack(spacing: 0) {
+                        Text(title).font(.ui(size: 17, .semibold, relativeTo: .headline)).foregroundStyle(stage.ink).lineLimit(1)
+                            .frame(maxWidth: .infinity).frame(height: 44)
+                            .padding(.top, g.safeAreaInsets.top)
+                            .background(stage.sheet)
+                            .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 0.5) }
+                        Spacer(minLength: 0)
+                    }
+                    .ignoresSafeArea(edges: .top)
+                }
+                .opacity(scrolled ? 1 : 0)
+                .offset(y: scrolled ? 0 : -8)
+                .allowsHitTesting(false)
+            }
     }
 }
 

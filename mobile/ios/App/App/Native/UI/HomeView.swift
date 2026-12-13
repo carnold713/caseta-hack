@@ -25,6 +25,7 @@ struct HomeView: View {
         .refreshable { home.connect(); try? await Task.sleep(for: .milliseconds(700)) }
         .scrollContentBackground(.hidden)
         .toolbar(.hidden, for: .navigationBar)
+        .stageBar(home.homeName)
         .sheet(isPresented: $adding) { AddSheet().environment(\.stage, stage) }
         .sheet(isPresented: $editing) { EditHomeSheet().environment(\.stage, stage) }
         .onReceive(NotificationCenter.default.publisher(for: .casetaEditHome)) { _ in editing = true }

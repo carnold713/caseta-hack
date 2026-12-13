@@ -47,6 +47,7 @@ struct ScenesView: View {
         .scrollIndicators(.hidden)
         .scrollContentBackground(.hidden)
         .toolbar(.hidden, for: .navigationBar)
+        .stageBar("Scenes")
         .sheet(isPresented: $capturing) { CaptureSheet(roomId: nil).environment(\.stage, stage) }
         .onReceive(NotificationCenter.default.publisher(for: .casetaNewScene)) { _ in capturing = true }
         .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {

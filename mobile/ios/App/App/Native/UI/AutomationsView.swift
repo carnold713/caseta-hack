@@ -30,6 +30,7 @@ struct AutomationsView: View {
         .scrollIndicators(.hidden)
         .scrollContentBackground(.hidden)
         .toolbar(.hidden, for: .navigationBar)
+        .stageBar("Automations")
         .sheet(isPresented: $drafting) { NavigationStack { RoutineView(routineId: router.routineDraft?["id"].string ?? "") }.environment(\.stage, stage) }
         .onReceive(NotificationCenter.default.publisher(for: .casetaNewRoutine)) { _ in newDraft(nil) }
     }

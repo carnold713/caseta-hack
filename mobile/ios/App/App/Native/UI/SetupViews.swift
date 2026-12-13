@@ -5,8 +5,8 @@ import UniformTypeIdentifiers
 // home is, and press timing. Each page is a grouped form on the sheet.
 
 extension View {
-    func setupPage(_ title: String) -> some View {
-        besideBar().pushedSheet(title)
+    func setupPage(_ title: String, scrolled: String? = nil) -> some View {
+        besideBar().pushedSheet(title, scrolled: scrolled)
             .font(.ui(size: 15, relativeTo: .body))
             .environment(\.defaultMinListRowHeight, 54)
             .listSectionSpacing(18)

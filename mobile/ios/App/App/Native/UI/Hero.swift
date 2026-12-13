@@ -124,19 +124,23 @@ private struct OnHero: ViewModifier {
     @Environment(\.canopyKey) private var key
     let stage: Stage
     let radius: CGFloat
-    @State private var fade: Double = 1
-    @State private var rest: CGFloat = -.infinity
+    @State private var clip: CGFloat = 0
     @ViewBuilder func body(content: Content) -> some View {
         if hidden { Color.clear.frame(height: top + 4) }
         else if let canopy, inset == 0 {
             // the canopy draws the color; the page only says where it ends, scrolled or not
             content.padding(.top, top)
-                .opacity(fade)
+                // scrolled up, the hero's controls slip under the bar's edge instead of running over the title
+                .mask(alignment: .top) {
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: clip)
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14)
+                        Color.black
+                    }
+                }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { f in
                     canopy.report(key, f.maxY)
-                    // scrolled up, the hero's controls fade as the canopy gathers under the title
-                    rest = max(rest, f.minY)
-                    fade = min(1, max(0, 1 - (rest - f.minY) / 90))
+                    clip = max(0, top - 6 - f.minY)
                 }
         }
         else { hero(content) }
@@ -319,9 +323,22 @@ extension View {
 private struct HeroPage: ViewModifier {
     @Environment(\.stage) private var stage
     @Environment(\.canopy) private var canopy
+    @Environment(\.canopyKey) private var key
     let title: String
     let sub: String?
     @State private var top: CGFloat = 0
+    @State private var deep = false
+    /// Scrolled until the canopy has gathered under the title, the bar takes the hero's color, so the title and its
+    /// buttons stay readable over whatever scrolls up beneath them
+    private var collapsed: Bool {
+        if let canopy { return (canopy.heights[key] ?? .infinity) <= top + 57 }
+        return deep
+    }
+    private var barFill: LinearGradient {
+        let c = stage.color
+        if c == Stage.unlit.color { return LinearGradient(colors: [Color(hex: 0xCFCAC3), Color(hex: 0xD6D1CB)], startPoint: .top, endPoint: .bottom) }
+        return LinearGradient(colors: [c.heroDeep, c.heroDeep.mixed(with: c.heroVivid, 0.35)], startPoint: .top, endPoint: .bottom)
+    }
     func body(content: Content) -> some View {
         content
             .environment(\.heroTop, top)
@@ -330,7 +347,10 @@ private struct HeroPage: ViewModifier {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .principal) { BarTitle(title: title, sub: sub) } }
-            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbarBackground(stage.hero && collapsed ? .visible : .hidden, for: .navigationBar)
+            .toolbarBackground(barFill, for: .navigationBar)
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 240 } action: { _, v in deep = v }
+            .animation(.easeOut(duration: 0.2), value: collapsed)
             .toolbarColorScheme(stage.hero && stage.heroInk == .white ? .dark : .light, for: .navigationBar)
             .noTopEdgeEffect()
             .ignoresSafeArea(.container, edges: .top)

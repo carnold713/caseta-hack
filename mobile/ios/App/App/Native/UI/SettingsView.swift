@@ -47,7 +47,7 @@ struct SettingsView: View {
                 Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
             }
         }
-        .setupPage("")
+        .setupPage("", scrolled: "Settings")
         .onAppear { homeName = home.homeName }
         .confirmationDialog("Sign out of your hub?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { home.signOut() }
