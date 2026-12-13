@@ -11,6 +11,7 @@ struct LightView: View {
     @State private var renaming = false
     @State private var newName = ""
     @State private var sheet: Extra?
+    @State private var moving = false
 
     enum Extra: String, Identifiable { case look, timer; var id: String { rawValue } }
 
@@ -18,25 +19,45 @@ struct LightView: View {
         if let d = home.dev(deviceId) {
             let fav = home.isPinned("d:\(d.id)")
             ScrollView {
-                VStack(spacing: 22) {
+                VStack(spacing: 0) {
                     switch d.domain {
-                    case "fan": FanLever(device: d) { sheet = .timer }
-                    case "cover": ShadeWindow(device: d)
-                    default: lamp(d)
+                    case "fan": FanHero(device: d)
+                    case "cover": ShadeHero(device: d)
+                    default: lampHero(d)
                     }
+                    VStack(spacing: 12) {
+                        switch d.domain {
+                        case "fan":
+                            TimerRow(target: "d:\(d.id)", ends: home.timerOn(device: d.id)) { sheet = .timer }
+                                .opacity(home.isOn(d.id) ? 1 : 0.5).disabled(!home.isOn(d.id))
+                        case "cover":
+                            HStack(spacing: 10) {
+                                ShadeKey(title: "Open", symbol: "chevron.up") { home.shade(d.id, "raise") }
+                                ShadeKey(title: "Stop", symbol: "pause") { home.shade(d.id, "stop") }
+                                ShadeKey(title: "Close", symbol: "chevron.down") { home.shade(d.id, "lower") }
+                            }
+                        default:
+                            if d.hasLooks {
+                                let look = home.look(d.id)
+                                LookRow(look: look, text: home.isOn(d.id) ? nil : home.comesOnText(look)) { sheet = .look }
+                                WhitePresetBar(ids: [d.id])
+                            }
+                            TimerRow(target: "d:\(d.id)", ends: home.timerOn(device: d.id)) { sheet = .timer }
+                        }
+                    }
+                    .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 32)
                 }
-                .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 32)
-                .frame(maxWidth: 520).frame(maxWidth: .infinity)
+                .frame(maxWidth: 560).frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
-            .pushedSheet(d.name)
+            .heroPage(d.name, sub: home.roomName(home.roomId(of: d)))
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button(fav ? "Remove from Favorites" : "Add to Favorites", systemImage: fav ? "star.slash" : "star") { home.togglePin("d:\(d.id)") }
                         Button("Rename", systemImage: "pencil") { newName = d.name; renaming = true }
-                        RoomMoveMenu(deviceId: d.id) { Label("Move to", systemImage: "arrow.right.square") }
+                        Button("Move to…", systemImage: "arrow.right") { moving = true }
                         Button("Device settings", systemImage: "slider.horizontal.3") { router.open(.deviceInfo(d.id)) }
                     } label: { BarIcon("ellipsis") }
                     .accessibilityLabel("More")
@@ -51,6 +72,10 @@ struct LightView: View {
                 }
                 .environment(\.stage, stage)
             }
+            .sheet(isPresented: $moving) { MoveSheet(deviceId: d.id).environment(\.stage, stage) }
+            #if DEBUG
+            .task { if ProcessInfo.processInfo.environment["CASETA_SHEET"] == "look" { try? await Task.sleep(for: .seconds(1)); sheet = .look } }
+            #endif
             .alert("Rename", isPresented: $renaming) {
                 TextField("Name", text: $newName)
                 Button("Save") { home.renameDevice(d.id, newName) }
@@ -64,33 +89,120 @@ struct LightView: View {
         }
     }
 
-    @ViewBuilder private func lamp(_ d: Device) -> some View {
+    /// A lamp's hero: brightness on an arc with the number in the serif and the power in the gap. A plain switch is
+    /// only the word and the power.
+    @ViewBuilder private func lampHero(_ d: Device) -> some View {
         let on = home.isOn(d.id)
-        let tint = home.tint(d.id).staged
-        if d.isDimmer {
-            // the dial steps back while the look sheet is up, so the light it describes stays in view above it
-            LevelDial(value: home.level(d.id), on: on, tint: tint, onChange: { home.setLevel(d.id, $0) }, onPower: { home.toggleLight(d.id) })
-                .frame(maxWidth: sheet == .look ? 200 : 300)
-                .animation(.spring(response: 0.34, dampingFraction: 0.74), value: sheet)
-        } else {
-            VStack(spacing: 18) {
-                Text(on ? "On" : "Off").font(.system(size: 56, weight: .bold, design: .rounded)).foregroundStyle(Theme.text1).contentTransition(.opacity)
-                Button { home.toggleLight(d.id) } label: {
-                    Image(systemName: "power").font(.system(size: 54, weight: .bold)).foregroundStyle(on ? tint.ink : tint.deepened.opacity(0.55))
-                        .frame(width: 172, height: 172)
+        Group {
+            if d.isDimmer {
+                LevelDial(value: home.level(d.id), on: on, onChange: { home.setLevel(d.id, $0) }, onPower: { home.toggleLight(d.id) })
+                    .frame(maxWidth: 330)
+                    .padding(.top, 4).padding(.bottom, 8)
+            } else {
+                VStack(spacing: 22) {
+                    Text(on ? "On" : "Off").font(.serifFixed(120)).foregroundStyle(stage.heroInk).contentTransition(.opacity)
+                    HeroPower(on: on, size: 80) { home.toggleLight(d.id) }
                 }
-                .buttonStyle(KeyStyle(shape: Circle(), lit: on, litFill: AnyShapeStyle(tint), glow: tint.deepened))
-                .accessibilityLabel(on ? "Turn off" : "Turn on")
+                .padding(.vertical, 30)
             }
-            .padding(.vertical, 24)
         }
-        Text(home.roomName(home.roomId(of: d))).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text3).padding(.top, -10)
-        if d.hasLooks {
-            let look = home.look(d.id)
-            LookStrip(look: look, lit: on, text: on ? nil : home.comesOnText(look)) { sheet = .look }
-            QuickLooks(ids: [d.id])
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 20)
+        .onHero(stage)
+    }
+}
+
+/// The look as a white row: a swatch, the look in words, and the way into the look sheet
+struct LookRow: View {
+    @Environment(HomeStore.self) private var home
+    let look: Look
+    var text: String? = nil
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                LookSwatch(look: look, size: 30)
+                Text(text ?? home.lookText(look)).font(.ui(size: 16, .medium, relativeTo: .body)).foregroundStyle(Theme.text1).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 6)
+                Text("Look").font(.ui(size: 13, .medium)).foregroundStyle(Theme.text3)
+                Chevron()
+            }
+            .padding(.leading, 14).padding(.trailing, 18).frame(minHeight: 54)
+            .contentShape(Capsule())
         }
-        TimerRow(target: "d:\(d.id)", ends: home.timerOn(device: d.id)) { sheet = .timer }
+        .buttonStyle(KeyStyle(shape: Capsule(), litFill: AnyShapeStyle(Theme.card)))
+        .accessibilityLabel("Look").accessibilityValue(text ?? home.lookText(look))
+        .accessibilityHint("Opens whites, colors and effects.")
+    }
+}
+
+/// A fan's hero: its speed in words, the speeds as pills to tap, and the power
+struct FanHero: View {
+    @Environment(HomeStore.self) private var home
+    @Environment(\.stage) private var stage
+    let device: Device
+    var body: some View {
+        let cur = FanSpeed(rawValue: home.states[device.id]?.fanSpeed ?? "Off") ?? .off
+        let speeds: [FanSpeed] = [.low, .medium, .mediumHigh, .high]
+        let idx = speeds.firstIndex(of: cur).map { $0 + 1 } ?? 0
+        VStack(spacing: 8) {
+            Text(cur.label).font(.serifFixed(cur == .mediumHigh ? 64 : 84)).foregroundStyle(stage.heroInk).lineLimit(1).minimumScaleFactor(0.5)
+                .contentTransition(.opacity).animation(.snappy, value: cur)
+            Text(cur == .off ? "Off" : "Speed \(idx) of \(speeds.count)").font(.ui(size: 14, .medium)).foregroundStyle(stage.heroInk.opacity(0.85))
+            HStack(spacing: 8) {
+                ForEach(Array(speeds.enumerated()), id: \.offset) { i, s in
+                    Button { Haptics.play("selection"); home.setFan(device.id, s) } label: {
+                        Capsule().fill(Color.white.opacity(i < idx ? 1 : 0.35)).frame(height: 34)
+                    }
+                    .buttonStyle(Pressable())
+                    .accessibilityLabel(s.label).accessibilityAddTraits(s == cur ? .isSelected : [])
+                }
+            }
+            .frame(maxWidth: 240).padding(.top, 10)
+            HeroPower(on: cur != .off, size: 52) { home.setFan(device.id, cur == .off ? .medium : .off) }
+                .padding(.top, 18)
+        }
+        .padding(.top, 20).padding(.bottom, 28).frame(maxWidth: .infinity)
+        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: idx)
+        .onHero(stage)
+    }
+}
+
+/// A shade's hero: how far open in the serif and a bar to drag it
+struct ShadeHero: View {
+    @Environment(HomeStore.self) private var home
+    @Environment(\.stage) private var stage
+    let device: Device
+    @State private var drag: Int?
+    var body: some View {
+        let level = drag ?? home.level(device.id)
+        VStack(spacing: 6) {
+            HeroNumber(value: level, on: level > 0, size: 110)
+            Text(level == 0 ? "closed" : level >= 100 ? "open" : "open").font(.ui(size: 14, .medium)).foregroundStyle(stage.heroInk.opacity(0.85))
+            Slab(value: level, tint: .white, height: 48, radius: 24, live: false,
+                 onChange: { n in drag = n; home.setLevel(device.id, n) },
+                 onEnd: { _ in DispatchQueue.main.asyncAfter(deadline: .now() + 2) { drag = nil } },
+                 track: Color.white.opacity(0.35), fillInk: Theme.blue) { _, _, _ in Color.clear }
+                .frame(maxWidth: 240).padding(.top, 18)
+                .accessibilityLabel("Shade").accessibilityValue(level == 0 ? "Closed" : "\(level)% open")
+        }
+        .padding(.top, 20).padding(.bottom, 30).frame(maxWidth: .infinity)
+        .onHero(stage)
+    }
+}
+
+/// One of Open, Stop and Close under a shade
+struct ShadeKey: View {
+    let title: String
+    let symbol: String
+    var action: () -> Void
+    var body: some View {
+        Button { Haptics.play("light"); action() } label: {
+            HStack(spacing: 8) { Image(systemName: symbol).font(.system(size: 13, weight: .semibold)); Text(title) }
+                .font(.ui(size: 15, .medium)).foregroundStyle(Theme.text1)
+                .frame(maxWidth: .infinity, minHeight: 48)
+        }
+        .buttonStyle(KeyStyle(shape: RoundedRectangle(cornerRadius: 20, style: .continuous), litFill: AnyShapeStyle(Theme.card)))
     }
 }
 
@@ -104,8 +216,8 @@ struct TimerRow: View {
         let running = ends.map { $0 > Date() } ?? false
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: "timer").font(.system(size: 15, weight: .semibold)).foregroundStyle(running ? stage.accent.ink : stage.accent)
-                    .frame(width: 30, height: 30).background(running ? stage.accent : stage.accent.opacity(0.12), in: Circle())
+                Image(systemName: "timer").font(.system(size: 16, weight: .medium)).foregroundStyle(running ? .white : Theme.text1)
+                    .frame(width: 30, height: 30).background(running ? Theme.ink : .clear, in: Circle())
                 if let ends, running {
                     (Text("Off in ") + Text(timerInterval: Date()...ends, countsDown: true)).monospacedDigit()
                 } else {
@@ -114,7 +226,7 @@ struct TimerRow: View {
                 Spacer(minLength: 6)
                 Chevron()
             }
-            .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text1)
+            .font(.ui(size: 16, .medium, relativeTo: .body)).foregroundStyle(Theme.text1)
             .padding(.leading, 12).padding(.trailing, 18).frame(minHeight: 54)
             .contentShape(Capsule())
         }
@@ -137,8 +249,8 @@ struct FanLever: View {
         let tint = stage.accent
         VStack(spacing: 22) {
             VStack(spacing: 4) {
-                Text(speeds[idx].label).font(.system(size: 48, weight: .bold, design: .rounded)).foregroundStyle(Theme.text1).contentTransition(.opacity).animation(.snappy, value: idx)
-                Text(home.roomName(home.roomId(of: device))).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text3)
+                Text(speeds[idx].label).font(.serif(48)).foregroundStyle(Theme.text1).contentTransition(.opacity).animation(.snappy, value: idx)
+                Text(home.roomName(home.roomId(of: device))).font(.ui(.subheadline, .medium)).foregroundStyle(Theme.text3)
             }
             GeometryReader { g in
                 let h = g.size.height, n = speeds.count
@@ -150,7 +262,7 @@ struct FanLever: View {
                     VStack(spacing: 0) {
                         ForEach(Array(speeds.enumerated().reversed()), id: \.offset) { i, s in
                             HStack {
-                                Text(s.label).font(.subheadline.weight(.semibold))
+                                Text(s.label).font(.ui(.subheadline, .semibold))
                                 Spacer()
                                 if i == idx { Capsule().fill(i == 0 ? Theme.text3 : tint.ink).frame(width: 34, height: 5) }
                             }
@@ -194,9 +306,9 @@ struct ShadeWindow: View {
         let level = drag ?? home.level(device.id)
         VStack(spacing: 22) {
             VStack(spacing: 4) {
-                Text(level == 0 ? "Closed" : level >= 100 ? "Open" : "\(level)% open").font(.system(size: 48, weight: .bold, design: .rounded)).monospacedDigit()
+                Text(level == 0 ? "Closed" : level >= 100 ? "Open" : "\(level)% open").font(.serif(48)).monospacedDigit()
                     .foregroundStyle(Theme.text1).contentTransition(.numericText()).animation(.snappy, value: level)
-                Text(home.roomName(home.roomId(of: device))).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text3)
+                Text(home.roomName(home.roomId(of: device))).font(.ui(.subheadline, .medium)).foregroundStyle(Theme.text3)
             }
             GeometryReader { g in
                 let h = g.size.height

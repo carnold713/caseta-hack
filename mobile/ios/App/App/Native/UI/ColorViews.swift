@@ -5,7 +5,7 @@ import SwiftUI
 /// They are spaced in mireds, so equal distances look like equal steps and the warm end gets room.
 enum Whites {
     static let kMin = 1900.0, kMax = 6500.0
-    static let named: [(name: String, kelvin: Int)] = [("Candle", 2200), ("Warm", 2700), ("Neutral", 4000), ("Cool", 5000), ("Daylight", 6500)]
+    static let named: [(name: String, kelvin: Int)] = [("Candle", 2200), ("Warm", 2700), ("Soft", 3000), ("Neutral", 4000), ("Cool", 5000), ("Daylight", 6500)]
     static func kelvin(at pos: Double) -> Int {
         let p = max(0, min(1, pos)), a = 1e6 / kMin, b = 1e6 / kMax
         return Int((1e6 / (a - p * (a - b)) / 50).rounded()) * 50
@@ -96,7 +96,7 @@ struct SkyWhite: View {
                     Circle().strokeBorder(Color.white, style: StrokeStyle(lineWidth: isDocked ? 3 : 2, dash: isDocked ? [] : [3, 4]))
                         .frame(width: isDocked ? 58 : 46, height: isDocked ? 58 : 46)
                         .position(o).allowsHitTesting(false)
-                    Text(isDocked ? "Following the day" : "Now outside").font(.caption2.weight(.semibold)).foregroundStyle(.white)
+                    Text(isDocked ? "Following the day" : "Now outside").font(.ui(.caption2, .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 8).padding(.vertical, 4).background(Color.black.opacity(0.3), in: Capsule())
                         .fixedSize()
                         .position(x: min(max(o.x, 64), w - 64), y: max(16, o.y - 44))
